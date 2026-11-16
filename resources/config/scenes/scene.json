@@ -1,13 +1,13 @@
 {
   "camera": {
     "position": [
-      0.0,
-      5.0,
-      -20.0
+      0.20621371269226074,
+      6.258047580718994,
+      -24.05549430847168
     ],
     "rotation": [
-      0.0,
-      0.0,
+      0.11499956250190735,
+      0.06000073626637459,
       0.0
     ],
     "scale": [
@@ -16,7 +16,108 @@
       1.0
     ]
   },
-  "nextId": 1,
-  "objects": [],
-  "version": 1
+  "nextId": 3,
+  "objects": [
+    {
+      "id": 1,
+      "model": "model/axis.obj",
+      "name": "Object",
+      "physics": {
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "collider": 3,
+        "gravity": true,
+        "lockPosition": [
+          false,
+          false,
+          false
+        ],
+        "lockRotation": [
+          false,
+          false,
+          false
+        ],
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "settings": {},
+      "tags": [],
+      "transform": {
+        "position": [
+          0.0,
+          4.099999904632568,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "type": "object3d",
+      "visible": true
+    },
+    {
+      "id": 2,
+      "model": "model/axis.obj",
+      "name": "Object",
+      "physics": {
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "collider": 3,
+        "gravity": false,
+        "lockPosition": [
+          false,
+          false,
+          false
+        ],
+        "lockRotation": [
+          false,
+          false,
+          false
+        ],
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "settings": {},
+      "tags": [],
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "type": "object3d",
+      "visible": true
+    }
+  ],
+  "version": 2
 }

@@ -3,7 +3,7 @@
 namespace MagEngine {
 	void RenderWorld::Clear() {
 		skyboxItem_.reset();
-		cloudItem_.reset();
+		cloudItems_.clear();
 		opaqueItems_.clear();
 		trailItems_.clear();
 		spriteItems_.clear();
@@ -42,12 +42,8 @@ namespace MagEngine {
 
 	void RenderWorld::AddText(TextRenderer *renderer) { if (renderer) { textItems_.push_back({renderer, true}); } }
 
-	void RenderWorld::SetCloud(const CloudRenderItem &item) {
-		cloudItem_ = item;
-	}
-
-	const CloudRenderItem *RenderWorld::GetCloud() const {
-		return cloudItem_ ? &(*cloudItem_) : nullptr;
+	void RenderWorld::AddCloud(const CloudRenderItem &item) {
+		cloudItems_.push_back(item);
 	}
 
 	void RenderWorld::SetSkybox(const SkyboxRenderItem &item) {

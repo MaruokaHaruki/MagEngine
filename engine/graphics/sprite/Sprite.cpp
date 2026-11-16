@@ -128,6 +128,15 @@ namespace MagEngine {
 		commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
 	}
 
+	void Sprite::UpdateWorld(const MagMath::Matrix4x4 &world, const MagMath::Matrix4x4 &viewProjection) {
+		ReflectTextureRange();
+		ReflectAnchorPointAndFlip();
+		// Sprite の頂点は画面座標と同じ下向きYで作る。空間では上向きYに変換する。
+		const auto oriented = MagMath::Multiply4x4(MagMath::MakeScaleMatrix({1, -1, 1}), world);
+		transformationMatrixData_->World = oriented;
+		transformationMatrixData_->WVP = MagMath::Multiply4x4(oriented, viewProjection);
+	}
+
 	void Sprite::RegisterRenderables(RenderWorld &renderWorld) {
 		renderWorld.AddSprite(SpriteRenderItem{this, 0, true, renderMode_});
 	}

@@ -13,8 +13,9 @@ namespace MagEngine {
 	/// エンジン起動アプリケーション
 	class EngineApp : public MagFramework {
 	public:
-		/// @brief 起動時の編集指定。既定値はエントリーポイントで解決する
-		explicit EngineApp(EditorLaunchOptions options = {}) : launchOptions_(std::move(options)) {}
+		/// @brief 起動条件を受け取る。ファクトリを省略した場合はアプリの GameScene を使う。
+		/// @param sceneFactory 独自ファクトリには従来どおり保存先のパスを渡す。未保存時は空パス。
+		explicit EngineApp(EditorLaunchOptions options = {}, EditorHost::SceneFactory sceneFactory = {});
 	protected:
 		///--------------------------------------------------------------
 		/// 初期化・更新・描画登録・終了
@@ -31,6 +32,7 @@ namespace MagEngine {
 		///--------------------------------------------------------------
 		/// 起動指定と編集ホスト
 		EditorLaunchOptions launchOptions_;
+		EditorHost::SceneFactory sceneFactory_;
 		std::unique_ptr<EditorHost> editorHost_;
 	};
 }

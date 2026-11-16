@@ -7,12 +7,26 @@
 #include "EditorTypeRegistry.h"
 #include <functional>
 #include <filesystem>
+struct ImDrawList;
 namespace MagEngine {
 	class EditorUiSystem;
 	struct EditorPanelActions {
 		std::function<void()> save, load, importBlender, play, stop;
+		/// @brief 別の保存先を選ぶ。ファイル選択はフレーム境界で行う。
+		std::function<void()> saveAs;
+		/// @brief 保存確認を経て空の編集文書を開く。
+		std::function<void()> newScene;
+		/// @brief 開いているシーンと専用 C++ ソースを退避する。
+		std::function<void()> deleteScene;
+		/// @brief 専用ソースを Windows の関連付けで開く。
+		std::function<void()> openSceneSource;
 		std::function<uint64_t()> sceneTexture;
 		std::function<EditorBounds(const EditorObjectRecord &)> bounds;
+		std::function<void(EditorObjectId, MagMath::Vector3)> moveDuringPlay;
+		/// @brief 再生中の回転をワールドへ要求する。角度はラジアン。
+		std::function<void(EditorObjectId, MagMath::Vector3)> rotateDuringPlay;
+		/// @brief 再生ビューがカメラマネージャーの選択に従うかを切り替える。
+		std::function<void(bool)> useGameCamera;
 	};
 	///=============================================================================
 	/// 制作画面。参照先とコールバックの所有者はGame側Hostで、解除まで存続する
@@ -23,9 +37,16 @@ namespace MagEngine {
 		void Unregister(EditorUiSystem &system);
 		EditorPanelActions actions;
 		std::string error;
-		std::string sceneName = "scene.json";
+		std::string sceneName; // 制作ルートからの表示用パス。未保存なら空。
+		std::string sceneSourceName; // 制作ルートからの C++ ソースの表示用パス。
+		bool canDeleteScene = false;
+		std::string sceneNotice;
 		EditorObjectId selected = 0;
 		bool viewportFocused = false;
+		bool useGameCamera = false;
+		/// @brief 描画に使用したカメラとSpriteの論理サイズで、判定と操作の目印を重ねる。
+		void DrawRenderedOverlay(const EditorDocument &document, const MagMath::Matrix4x4 &viewProjection,
+			const MagMath::Matrix4x4 &cameraWorld, MagMath::Vector2 spriteCanvasSize);
 		/// @brief 前フレームのフォーカスに加え、現在の入力位置が画像内か確認する
 		bool ContainsViewportPoint(MagMath::Vector2 point) const { return viewportFocused && point.x >= imageRect_.x && point.y >= imageRect_.y && point.x < imageRect_.x + imageRect_.width && point.y < imageRect_.y + imageRect_.height; }
 		/// @brief 編集確定前の候補も含む現在の文書
@@ -42,6 +63,8 @@ namespace MagEngine {
 		void DrawPlayChanges();
 		void Commit(EditorDocument candidate);
 		void TrackEdit(bool changed, const EditorDocument &before, std::string_view property);
+		/// @brief 変更をプレビューし、再生時は物理制約を適用する。履歴は操作確定時に記録する。
+		void PreviewTransform(EditorObjectRecord &object, std::string_view property, MagMath::Vector3 value);
 		void FlushEdit(bool cancel = false);
 		EditorDocument &document_, &saved_;
 		EditorHistory &history_;
@@ -50,6 +73,8 @@ namespace MagEngine {
 		std::filesystem::path root_;
 		std::vector<std::string> assets_;
 		std::string search_;
+		EditorObjectId tagInputObject_ = 0;
+		char tagInput_[128]{};
 		EditorDocument editStart_;
 		EditorPropertyKey editKey_;
 		nlohmann::json editValue_;
@@ -60,6 +85,11 @@ namespace MagEngine {
 		MagMath::Vector3 dragValue_{};
 		std::vector<EditorPropertyKey> selectedChanges_;
 		ViewportRect imageRect_;
+		ImDrawList *overlayDrawList_ = nullptr;
+		const EditorDocument *renderedDocument_ = nullptr; // Hostが所有する適用済み文書。パネル解除まで参照する。
+		MagMath::Matrix4x4 renderedViewProjection_{};
+		MagMath::Matrix4x4 renderedCameraWorld_{};
+		MagMath::Vector2 renderedSpriteCanvasSize_{};
 		EditorUiSystem *system_ = nullptr; // 非所有。Unregisterで参照とコールバックを解除する
 	};
 }

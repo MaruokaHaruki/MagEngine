@@ -18,16 +18,11 @@ namespace MagEngine {
 ///=============================================================================
 ///						デフォルトコンストラクタ
 	Camera::Camera()
-	//	Matrix4x4 projectionMatrix = MakePerspectiveFovMatrix(0.45f, float(object3dSetup_->GetDXManager()->GetWinApp().GetWindowWidth()) / float(object3dSetup_->GetDXManager()->GetWinApp().GetWindowHeight()), 0.1f, 100.0f);
-		:transform_({ {1.0f,1.0f,1.0f},{0.2f,0.0f,0.0f},{0.0f,4.0f,-16.0f} })
-		, horizontalFieldOfView_(0.45f)
-		, aspectRatio_(static_cast<float>( WinApp::kWindowWidth_ ) / static_cast<float>( WinApp::kWindowHeight_ ))
-		, nearClipRange_(0.1f)
-		, farClipRange_(100.0f)
-		, worldMatrix_(MakeAffineMatrix(transform_.scale, transform_.rotate, transform_.translate))
-		, viewMatrix_(Inverse4x4(worldMatrix_))
-		, projectionMatrix_(MagMath::MakePerspectiveFovMatrix(horizontalFieldOfView_, aspectRatio_, nearClipRange_, farClipRange_))
-		, viewProjectionMatrix_(Multiply4x4(viewMatrix_, projectionMatrix_)) {
+		: transform_({{1, 1, 1}, {0.2f, 0, 0}, {0, 4, -16}}),
+		  verticalFov_(0.45f),
+		  aspectRatio_(static_cast<float>(WinApp::kWindowWidth_) / WinApp::kWindowHeight_),
+		  nearClipRange_(0.1f), farClipRange_(100.0f) {
+		Update();
 	}
 
 	///=============================================================================
@@ -47,7 +42,7 @@ namespace MagEngine {
 		//---------------------------------------
 		// 正射影行列の作成
 		projectionMatrix_ = MagMath::MakePerspectiveFovMatrix(
-			horizontalFieldOfView_,
+			verticalFov_,
 			aspectRatio_,
 			nearClipRange_,
 			farClipRange_);

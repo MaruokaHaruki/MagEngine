@@ -19,6 +19,7 @@ namespace MagEngine {
 	/// 描画寸法を全カメラへ反映する
 	void CameraManager::SetRenderAspect(float aspect) {
 		if (!std::isfinite(aspect) || aspect <= 0) return;
+		renderAspect_ = aspect;
 		for (auto &[name, camera] : cameras_) camera->SetAspectRatio(aspect);
 	}
 
@@ -42,7 +43,7 @@ namespace MagEngine {
 		AddCamera("DefaultCamera");
 		cameraDebugViewFlags_["DefaultCamera"] = false; // 初期状態ではデフォルトカメラの視覚化はオフ
 		// デフォルトカメラの設定
-		SetCurrentCamera("DebugCamera");
+		SetCurrentCamera("DefaultCamera");
 
 		// デバッグカメラ用パラメータの初期化
 		debugCameraTarget_ = { 0.0f, 0.0f, 0.0f };
@@ -71,6 +72,7 @@ namespace MagEngine {
 		// カメラを作成
 		std::unique_ptr<Camera> camera = std::make_unique<Camera>();
 		camera->Initialize();
+		if (renderAspect_ > 0) { camera->SetAspectRatio(renderAspect_); camera->Update(); }
 
 		// カメラを登録
 		cameras_[name] = std::move(camera);
@@ -99,12 +101,13 @@ namespace MagEngine {
 	///=============================================================================
 	///                     現在のカメラの取得
 	Camera *CameraManager::GetCurrentCamera() const {
-		return GetCamera(currentCameraName_);
+		return viewportCamera_ ? viewportCamera_ : GetCamera(currentCameraName_);
 	}
 
 	///=============================================================================
 	///                     カメラの更新
-	void CameraManager::UpdateAll(LineManager &lineManager) {
+	void CameraManager::UpdateAll(LineManager &lineManager, float dt) {
+		if (!viewportCamera_ && currentCameraName_ == "DebugCamera") { DebugCameraUpdate(dt); }
 		for(auto &pair : cameras_) {
 			if(pair.second) {
 				pair.second->Update();
@@ -118,7 +121,7 @@ namespace MagEngine {
 		}
 
 		// デバックカメラの更新
-		DebugCameraUpdate();
+		// 操作を適用した姿勢で視錐台を描画する。
 
 		// デバッグ用の視覚情報を描画登録
 		DrawDebugVisualizations(lineManager);
@@ -126,176 +129,49 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						デバックカメラの更新
-	void CameraManager::DebugCameraUpdate() {
-		// デバッグカメラを取得
-		Camera *debugCamera = GetCamera("DebugCamera");
+	void CameraManager::DebugCameraUpdate(float dt) {
+		auto *camera = GetCamera("DebugCamera");
+		if (!camera) { return; }
 
-		// カメラが存在しない場合は処理しない
-		if(!debugCamera) {
-			return;
+		auto *input = Input::GetInstance();
+		auto pose = camera->GetTransform();
+		const auto mouse = input->GetMouseMove();
+		const float wheel = input->GetMouseWheel() / 16.0f;
+		const bool shift = input->PushKey(DIK_LSHIFT) || input->PushKey(DIK_RSHIFT);
+		const bool ctrl = input->PushKey(DIK_LCONTROL) || input->PushKey(DIK_RCONTROL);
+		const bool dragging = input->PushMouseButton(1);
+		const float speed = (shift ? debugCameraFastMultiplier_ : 1.0f) * (ctrl ? debugCameraSlowMultiplier_ : 1.0f);
+		const float frameScale = std::clamp(dt, 0.0f, 0.1f) * 60.0f;
+
+		if (dragging && !shift) {
+			pose.rotate.x = std::clamp(pose.rotate.x + mouse.y * debugCameraRotateSpeed_, -1.55f, 1.55f);
+			pose.rotate.y = std::remainder(pose.rotate.y + mouse.x * debugCameraRotateSpeed_, 6.283185307f);
 		}
 
-		// 入力クラスのインスタンスを取得
-		Input *input = Input::GetInstance();
-
-		// マウスの移動量を取得
-		float mouseDx = input->GetMouseMove().x;
-		float mouseDy = input->GetMouseMove().y;
-
-		// マウスのホイール量を取得（ズームに使用）
-		float mouseWheel = input->GetMouseWheel();
-		float wheelNotches = mouseWheel / 16.0f;
-
-		// マウスのボタン状態を取得
-		bool isRightButtonPressed = input->PushMouseButton(1);
-		// Shiftキーの状態を取得
-		bool isShiftPressed = input->PushKey(DIK_LSHIFT) || input->PushKey(DIK_RSHIFT);
-		bool isCtrlPressed = input->PushKey(DIK_LCONTROL) || input->PushKey(DIK_RCONTROL);
-		float speedMultiplier = isShiftPressed ? debugCameraFastMultiplier_ : 1.0f;
-		if(isCtrlPressed) {
-			speedMultiplier *= debugCameraSlowMultiplier_;
-		}
-
-		// カメラのトランスフォームを取得
-		MagMath::Transform cameraTransform = debugCamera->GetTransform();
-
-		if(isDebugCameraTargetLocked_) {
-			// ターゲット追従モード
-			MagMath::Matrix4x4 rotationMatrix = MagMath::MakeRotateMatrix(cameraTransform.rotate);
-
-			// パン（Shift + 右マウスボタンドラッグ）
-			if(isRightButtonPressed && isShiftPressed) {
-				const float panSpeed = debugCameraPanSpeed_ * (std::max)(debugCameraDistanceToTarget_, 1.0f) * 0.05f;
-				MagMath::Vector3 right = { rotationMatrix.m[0][0], rotationMatrix.m[1][0], rotationMatrix.m[2][0] };
-				MagMath::Vector3 up = { rotationMatrix.m[0][1], rotationMatrix.m[1][1], rotationMatrix.m[2][1] };
-				MagMath::Vector3 moveAmount = ( right * ( -mouseDx * panSpeed ) ) + ( up * ( mouseDy * panSpeed ) );
-				cameraTransform.translate = cameraTransform.translate + moveAmount;
-				debugCameraTarget_ = debugCameraTarget_ + moveAmount;
-			}
-			// 回転 (右マウスボタンドラッグ)
-			else if(isRightButtonPressed) {
-				cameraTransform.rotate.y += mouseDx * debugCameraRotateSpeed_;
-				cameraTransform.rotate.x += mouseDy * debugCameraRotateSpeed_;
-
-				const float maxPitch = 1.55f;
-				if(cameraTransform.rotate.x > maxPitch)
-					cameraTransform.rotate.x = maxPitch;
-				if(cameraTransform.rotate.x < -maxPitch)
-					cameraTransform.rotate.x = -maxPitch;
-
-				rotationMatrix = MakeRotateMatrix(cameraTransform.rotate);
-				MagMath::Vector3 directionToCamera = { 0.0f, 0.0f, -1.0f };
-				directionToCamera = Conversion(directionToCamera, rotationMatrix);
-				cameraTransform.translate = debugCameraTarget_ + directionToCamera * debugCameraDistanceToTarget_;
-			}
-
-			// WASDまたは矢印キー（中心点の平行移動）
-			rotationMatrix = MakeRotateMatrix(cameraTransform.rotate); // パンや回転で更新されている可能性があるので再取得
-			MagMath::Vector3 forward = { rotationMatrix.m[0][2], rotationMatrix.m[1][2], rotationMatrix.m[2][2] };
-			MagMath::Vector3 right = { rotationMatrix.m[0][0], rotationMatrix.m[1][0], rotationMatrix.m[2][0] };
-			MagMath::Vector3 worldUp = { 0.0f, 1.0f, 0.0f };
-			MagMath::Vector3 moveDirection = { 0.0f, 0.0f, 0.0f };
-
-			if(input->PushKey(DIK_W) || input->PushKey(DIK_UPARROW)) {
-				moveDirection = moveDirection + forward;
-			}
-			if(input->PushKey(DIK_S) || input->PushKey(DIK_DOWNARROW)) {
-				moveDirection = moveDirection - forward;
-			}
-			if(input->PushKey(DIK_A) || input->PushKey(DIK_LEFTARROW)) {
-				moveDirection = moveDirection - right;
-			}
-			if(input->PushKey(DIK_D) || input->PushKey(DIK_RIGHTARROW)) {
-				moveDirection = moveDirection + right;
-			}
-			if(input->PushKey(DIK_E)) {
-				moveDirection = moveDirection + worldUp;
-			}
-			if(input->PushKey(DIK_Q)) {
-				moveDirection = moveDirection - worldUp;
-			}
-
-			if(Length(moveDirection) > 0.001f) {
-				moveDirection = Normalize(moveDirection);
-				float targetMoveStep = debugCameraTargetMoveSpeed_ * speedMultiplier * (std::max)(debugCameraDistanceToTarget_, 1.0f) * 0.05f;
-				debugCameraTarget_ = debugCameraTarget_ + moveDirection * targetMoveStep;
-				MagMath::Vector3 directionToCamera = { 0.0f, 0.0f, -1.0f };
-				directionToCamera = Conversion(directionToCamera, MakeRotateMatrix(cameraTransform.rotate));
-				cameraTransform.translate = debugCameraTarget_ + directionToCamera * debugCameraDistanceToTarget_;
-			}
-
-			// ズーム（中心点とカメラの距離の変更）
-			if(wheelNotches != 0.0f) {
-				// 距離倍率でズームし、遠距離では大きく近距離では細かく動かす。
-				debugCameraDistanceToTarget_ *= std::pow(debugCameraWheelZoomRate_, wheelNotches * speedMultiplier);
-				debugCameraDistanceToTarget_ = std::clamp(debugCameraDistanceToTarget_, 0.1f, 5000.0f);
-				MagMath::Vector3 directionToCamera = { 0.0f, 0.0f, -1.0f };
-				directionToCamera = Conversion(directionToCamera, MakeRotateMatrix(cameraTransform.rotate));
-				cameraTransform.translate = debugCameraTarget_ + directionToCamera * debugCameraDistanceToTarget_;
-			}
+		const auto basis = MagMath::MakeAffineMatrix({1, 1, 1}, pose.rotate, {});
+		const MagMath::Vector3 right{basis.m[0][0], basis.m[0][1], basis.m[0][2]};
+		const MagMath::Vector3 up{basis.m[1][0], basis.m[1][1], basis.m[1][2]};
+		const MagMath::Vector3 forward{basis.m[2][0], basis.m[2][1], basis.m[2][2]};
+		const auto axis = [](bool positive, bool negative) {
+			return static_cast<float>(positive) - static_cast<float>(negative);
+		};
+		const auto movement = MagMath::Normalize(
+			right * axis(input->PushKey(DIK_D) || input->PushKey(DIK_RIGHTARROW), input->PushKey(DIK_A) || input->PushKey(DIK_LEFTARROW)) +
+			forward * axis(input->PushKey(DIK_W) || input->PushKey(DIK_UPARROW), input->PushKey(DIK_S) || input->PushKey(DIK_DOWNARROW)) +
+			MagMath::Vector3{0, axis(input->PushKey(DIK_E), input->PushKey(DIK_Q)), 0});
+		const auto pan = dragging && shift ? right * -mouse.x + up * mouse.y : MagMath::Vector3{};
+		if (isDebugCameraTargetLocked_) {
+			const float distanceScale = (std::max)(debugCameraDistanceToTarget_, 1.0f) * 0.05f;
+			debugCameraTarget_ = debugCameraTarget_ + (movement * (debugCameraTargetMoveSpeed_ * speed * frameScale) +
+				pan * debugCameraPanSpeed_) * distanceScale;
+			debugCameraDistanceToTarget_ = std::clamp(debugCameraDistanceToTarget_ *
+				std::pow(debugCameraWheelZoomRate_, wheel * speed), 0.1f, 5000.0f);
+			pose.translate = debugCameraTarget_ - forward * debugCameraDistanceToTarget_;
 		} else {
-			// フリーカメラモード
-			MagMath::Matrix4x4 rotationMatrix = MakeRotateMatrix(cameraTransform.rotate);
-
-			// パン（Shift + 右マウスボタンドラッグ）
-			if(isRightButtonPressed && isShiftPressed) {
-				const float panSpeed = debugCameraPanSpeed_ * speedMultiplier;
-				MagMath::Vector3 camRight = { rotationMatrix.m[0][0], rotationMatrix.m[1][0], rotationMatrix.m[2][0] };
-				MagMath::Vector3 camUp = { rotationMatrix.m[0][1], rotationMatrix.m[1][1], rotationMatrix.m[2][1] };
-				cameraTransform.translate = cameraTransform.translate + ( camRight * ( -mouseDx * panSpeed ) ) + ( camUp * ( mouseDy * panSpeed ) );
-			}
-			// 回転 (右マウスボタンドラッグ)
-			else if(isRightButtonPressed) {
-				cameraTransform.rotate.y += mouseDx * debugCameraRotateSpeed_;
-				cameraTransform.rotate.x += mouseDy * debugCameraRotateSpeed_;
-
-				const float maxPitch = 1.55f;
-				if(cameraTransform.rotate.x > maxPitch)
-					cameraTransform.rotate.x = maxPitch;
-				if(cameraTransform.rotate.x < -maxPitch)
-					cameraTransform.rotate.x = -maxPitch;
-			}
-
-			// キーボード移動 (WASDQE)
-			MagMath::Vector3 moveDirection = { 0.0f, 0.0f, 0.0f };
-			// 回転後の行列を再計算
-			rotationMatrix = MakeRotateMatrix(cameraTransform.rotate);
-			MagMath::Vector3 camForward = { rotationMatrix.m[0][2], rotationMatrix.m[1][2], rotationMatrix.m[2][2] };
-			MagMath::Vector3 camRight = { rotationMatrix.m[0][0], rotationMatrix.m[1][0], rotationMatrix.m[2][0] };
-			MagMath::Vector3 worldUp = { 0.0f, 1.0f, 0.0f }; // ワールドY軸で上下移動
-
-			if(input->PushKey(DIK_W) || input->PushKey(DIK_UPARROW)) {
-				moveDirection = moveDirection + camForward;
-			}
-			if(input->PushKey(DIK_S) || input->PushKey(DIK_DOWNARROW)) {
-				moveDirection = moveDirection - camForward;
-			}
-			if(input->PushKey(DIK_A) || input->PushKey(DIK_LEFTARROW)) {
-				moveDirection = moveDirection - camRight;
-			}
-			if(input->PushKey(DIK_D) || input->PushKey(DIK_RIGHTARROW)) {
-				moveDirection = moveDirection + camRight;
-			}
-			if(input->PushKey(DIK_E)) { // 上昇
-				moveDirection = moveDirection + worldUp;
-			}
-			if(input->PushKey(DIK_Q)) { // 下降
-				moveDirection = moveDirection - worldUp;
-			}
-
-			if(Length(moveDirection) > 0.001f) {
-				moveDirection = Normalize(moveDirection);
-				cameraTransform.translate = cameraTransform.translate + moveDirection * debugCameraMoveSpeed_ * speedMultiplier;
-			}
-
-			// マウスホイールで前後移動 (カメラの向きに沿って)
-			if(wheelNotches != 0.0f) {
-				cameraTransform.translate = cameraTransform.translate + camForward * ( wheelNotches * debugCameraWheelMoveSpeed_ * speedMultiplier );
-			}
+			pose.translate = pose.translate + movement * (debugCameraMoveSpeed_ * speed * frameScale) +
+				pan * (debugCameraPanSpeed_ * speed) + forward * (wheel * debugCameraWheelMoveSpeed_ * speed);
 		}
-
-		// 更新されたトランスフォームをカメラに反映
-		debugCamera->SetTransform(cameraTransform);
+		camera->SetTransform(pose);
 	}
 
 	///=============================================================================
@@ -312,6 +188,11 @@ namespace MagEngine {
 	///=============================================================================
 	///						Imgui描画
 	void CameraManager::DrawImGui() {
+		if (viewportCamera_) {
+			ImGui::TextUnformatted("編集ビューのカメラを使用中");
+			ImGui::TextUnformatted("右ドラッグで回転 / WASD・QE で移動 / ホイールで前後移動");
+			return;
+		}
 		// EditorUiSystemがPanelの所有Windowを生成するため、ここでは内容だけを描画する。
 		// カメラの情報を表示
 		ImGui::Text("Current Camera: %s", currentCameraName_.c_str());
@@ -323,21 +204,8 @@ namespace MagEngine {
 		ImGui::Text("Debug Camera Controls (for 'DebugCamera'):");
 		ImGui::Text("RMB: Rotate / Shift+RMB: Pan / Wheel: Zoom or Move");
 		ImGui::Text("WASD or Arrows: Move / Q,E: Down,Up / Shift: Fast / Ctrl: Slow");
-		if(ImGui::Checkbox("Lock Target", &isDebugCameraTargetLocked_)) {
-			// モード切替時にカメラのトランスフォームを調整することも可能
-			// 例えば、フリーからロックに切り替えた際、現在のカメラ位置と向きからターゲットを再計算するなど
-			// 今回はシンプルにフラグ切り替えのみ
-			if(isDebugCameraTargetLocked_) { // フリーからロックへ
-				Camera *debugCam = GetCamera("DebugCamera");
-				if(debugCam) {
-					// 現在のカメラ位置と回転から、前方にターゲットを設定する
-					MagMath::Transform currentCamTransform = debugCam->GetTransform();
-					MagMath::Matrix4x4 rotMat = MagMath::MakeRotateMatrix(currentCamTransform.rotate);
-					MagMath::Vector3 forwardVec = { rotMat.m[0][2], rotMat.m[1][2], rotMat.m[2][2] };
-					debugCameraTarget_ = currentCamTransform.translate + forwardVec * debugCameraDistanceToTarget_;
-				}
-			}
-		}
+		bool lockTarget = isDebugCameraTargetLocked_;
+		if (ImGui::Checkbox("Lock Target", &lockTarget)) { ToggleDebugCameraTargetLock(); }
 		if(ImGui::Button("Reset Debug Camera")) {
 			ResetDebugCameraTransform();
 		}
@@ -396,7 +264,7 @@ namespace MagEngine {
 			// 少し見下ろすような初期回転
 			camTransform.rotate = { 0.3f, 0.0f, 0.0f };
 
-			MagMath::Matrix4x4 rotationMatrix = MakeRotateMatrix(camTransform.rotate);
+			MagMath::Matrix4x4 rotationMatrix = MagMath::MakeAffineMatrix({1, 1, 1}, camTransform.rotate, {});
 			MagMath::Vector3 directionToCamera = { 0.0f, 0.0f, -1.0f }; // カメラはターゲットのZ軸負方向
 			directionToCamera = Conversion(directionToCamera, rotationMatrix);
 			camTransform.translate = debugCameraTarget_ + directionToCamera * debugCameraDistanceToTarget_;
@@ -409,7 +277,13 @@ namespace MagEngine {
 	///                     デバッグカメラのターゲット追従モードを切り替え
 	void CameraManager::ToggleDebugCameraTargetLock() {
 		isDebugCameraTargetLocked_ = !isDebugCameraTargetLocked_;
-		// モード切替時の調整はDrawImGui内のCheckboxで行う
+		if (isDebugCameraTargetLocked_) {
+			if (const auto *camera = GetCamera("DebugCamera")) {
+				const auto pose = camera->GetTransform();
+				const auto basis = MagMath::MakeAffineMatrix({1, 1, 1}, pose.rotate, {});
+				debugCameraTarget_ = pose.translate + MagMath::Conversion({0, 0, 1}, basis) * debugCameraDistanceToTarget_;
+			}
+		}
 	}
 
 	///=============================================================================
@@ -429,7 +303,7 @@ namespace MagEngine {
 		}
 
 		// ターゲットロック解除時は、移動処理と同じローカルZ+を正面として扱う。
-		MagMath::Matrix4x4 rotationMatrix = MakeRotateMatrix(cameraTransform.rotate);
+		MagMath::Matrix4x4 rotationMatrix = MagMath::MakeAffineMatrix({1, 1, 1}, cameraTransform.rotate, {});
 		MagMath::Vector3 forward = { 0.0f, 0.0f, 1.0f };
 		forward = Conversion(forward, rotationMatrix);
 		return Normalize(forward);
@@ -465,7 +339,7 @@ namespace MagEngine {
 			}
 
 			MagMath::Transform camTransform = targetCamera->GetTransform();
-			MagMath::Matrix4x4 rotationMatrix = MakeRotateMatrix(camTransform.rotate);
+			MagMath::Matrix4x4 rotationMatrix = MagMath::MakeAffineMatrix({1, 1, 1}, camTransform.rotate, {});
 
 			MagMath::Vector3 camPos = camTransform.translate;
 			float axisLength = 1.5f;

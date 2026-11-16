@@ -12,6 +12,8 @@ namespace MagEngine {
 		if (key == "model") { return o.modelPath; }
 		if (key == "visible") { return o.visible; }
 		if (key == "settings") { return o.settings; }
+		if (key == "tags") { return o.tags; }
+		if (key == "physics") { return EncodeObjectPhysics(o.physics); }
 		const auto &v = key == "position" ? o.transform.translate : key == "rotation" ? o.transform.rotate : o.transform.scale;
 		if (key != "position" && key != "rotation" && key != "scale") { throw std::invalid_argument("未知の設定項目"); }
 		return nlohmann::json::array({v.x, v.y, v.z});
@@ -23,6 +25,8 @@ namespace MagEngine {
 			else if (key == "model") { candidate.modelPath = value.get<std::string>(); }
 			else if (key == "visible") { candidate.visible = value.get<bool>(); }
 			else if (key == "settings") { candidate.settings = value; }
+			else if (key == "tags") { candidate.tags = value.get<std::vector<std::string>>(); }
+			else if (key == "physics") { candidate.physics = DecodeObjectPhysics(value); }
 			else {
 				if (!value.is_array() || value.size() != 3) { throw std::invalid_argument("3要素の数値が必要です"); }
 				MagMath::Vector3 v{value[0].get<float>(), value[1].get<float>(), value[2].get<float>()};
@@ -32,7 +36,7 @@ namespace MagEngine {
 				else { throw std::invalid_argument("未知の設定項目"); }
 			}
 			EditorDocument check; AddObject(check, candidate);
-			if (!ValidateDocument(check, error)) { return false; }
+			if (!ValidateDocument(check, error, false)) { return false; }
 			o = std::move(candidate); error.clear(); return true;
 		} catch (const std::exception &e) { error = e.what(); return false; }
 	}
@@ -53,23 +57,34 @@ namespace MagEngine {
 		if (const auto found = pending_.find(key); found != pending_.end()) { edit.pendingBefore = found->second; }
 		if (!WriteEditorProperty(*object, propertyKey, value, error)) { return false; }
 		const auto before = ReadEditorProperty(*original, propertyKey);
-		if (value == before) { pending_.erase(key); } else { pending_[key] = {before, value}; }
+		auto pendingValue = value;
+		if (propertyKey == "position" || propertyKey == "rotation" || propertyKey == "scale") {
+			// 操作しなかった軸に、重力やゲーム更新で変化した値を混ぜない。
+			pendingValue = edit.pendingBefore ? edit.pendingBefore->after : before;
+			for (size_t axis = 0; axis < 3; ++axis) {
+				if (edit.before[axis] != value[axis]) { pendingValue[axis] = value[axis]; }
+			}
+		}
+		if (pendingValue == before) { pending_.erase(key); } else { pending_[key] = {before, std::move(pendingValue)}; }
 		if (const auto found = pending_.find(key); found != pending_.end()) { edit.pendingAfter = found->second; }
 		undo_.push_back(std::move(edit)); if (undo_.size() > 100) { undo_.erase(undo_.begin()); } redo_.clear();
 		return true;
 	}
 	void EditorPlaySession::Stop() { running_ = false; paused_ = false; }
+	/// @note ゲームが対象を削除していても、停止後の反映候補の履歴は操作できる。
 	bool EditorPlaySession::UndoUserEdit(std::string &error) {
+		error.clear();
 		if (!running_ || undo_.empty()) { return false; }
 		const auto edit = undo_.back(); auto *object = FindObject(runtime_, edit.key.objectId);
-		if (!object || !WriteEditorProperty(*object, edit.key.property, edit.before, error)) { return false; }
+		if (object && !WriteEditorProperty(*object, edit.key.property, edit.before, error)) { return false; }
 		if (edit.pendingBefore) { pending_[edit.key] = *edit.pendingBefore; } else { pending_.erase(edit.key); }
 		redo_.push_back(edit); undo_.pop_back(); return true;
 	}
 	bool EditorPlaySession::RedoUserEdit(std::string &error) {
+		error.clear();
 		if (!running_ || redo_.empty()) { return false; }
 		const auto edit = redo_.back(); auto *object = FindObject(runtime_, edit.key.objectId);
-		if (!object || !WriteEditorProperty(*object, edit.key.property, edit.after, error)) { return false; }
+		if (object && !WriteEditorProperty(*object, edit.key.property, edit.after, error)) { return false; }
 		if (edit.pendingAfter) { pending_[edit.key] = *edit.pendingAfter; } else { pending_.erase(edit.key); }
 		undo_.push_back(edit); redo_.pop_back(); return true;
 	}
@@ -90,6 +105,8 @@ namespace MagEngine {
 	bool CommitEditorProperty(EditorDocument &document, EditorHistory &history, EditorPlaySession *session, const EditorPropertyKey &key, const nlohmann::json &before, const nlohmann::json &after, bool cancel, std::string &error) {
 		auto *object = FindObject(document, key.objectId);
 		if (!object) { error = "編集中の対象が存在しません"; return false; }
+		// 固定軸などで結果が変わらなければ、実行中の姿勢を明示編集として保存しない。
+		if (!cancel && session && session->IsRunning() && before == after) { error.clear(); return true; }
 		if (!WriteEditorProperty(*object, key.property, before, error)) { return false; }
 		if (cancel) { return true; }
 		if (session && session->IsRunning()) { return session->RecordUserEdit(key.objectId, key.property, after, error); }

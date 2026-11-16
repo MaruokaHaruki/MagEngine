@@ -5,13 +5,26 @@
 #include "EditorLaunchOptions.h"
 namespace MagEngine {
 	///=============================================================================
-	/// 空文書の制作起動とUIなしの実行起動を解決する
+	/// 制作元と配布先で、既定のシーンを解決する
 	bool ResolveEngineLaunchOptions(EditorLaunchOptions &options, const std::filesystem::path &runtimeRoot, bool editorAvailable, std::string &error) {
 		if (!runtimeRoot.is_absolute()) { error = "実行資産ルートには絶対パスが必要です"; return false; }
 		if (options.editor && !editorAvailable) { error = "編集画面はDebug構成で起動してください"; return false; }
 		auto candidate = options;
-		if (candidate.projectRoot.empty()) candidate.projectRoot = runtimeRoot;
 		if (candidate.scene.empty()) candidate.editor = editorAvailable;
+		std::error_code fileError;
+		if (candidate.projectRoot.empty()) {
+			candidate.projectRoot = runtimeRoot;
+			const auto generated = runtimeRoot.parent_path();
+			if (candidate.editor && generated.filename() == "Generated") {
+				// 成果物の資産コピーは次回ビルドで更新されるため、制作時は隣のソースを使う。
+				const auto source = generated.parent_path() / "project";
+				if (std::filesystem::is_regular_file(source / "MagEngine.sln", fileError)) { candidate.projectRoot = source; }
+			}
+		}
+		if (candidate.scene.empty()) {
+			const std::filesystem::path defaultScene = "resources/config/scenes/scene.json";
+			if (std::filesystem::is_regular_file(candidate.projectRoot / defaultScene, fileError)) { candidate.scene = defaultScene; }
+		}
 		options = std::move(candidate); error.clear(); return true;
 	}
 	bool ParseEditorLaunchOptions(std::span<const std::wstring> args, EditorLaunchOptions &options, std::string &error) {
@@ -23,7 +36,6 @@ namespace MagEngine {
 				if (root) { candidate.projectRoot = args[i]; } else { candidate.scene = args[i]; }
 			} else { error = "起動引数は--editor --project <絶対パス> --scene <相対パス>を指定してください"; return false; }
 		}
-		if ((candidate.editor || !candidate.scene.empty()) && !candidate.projectRoot.is_absolute()) { error = "制作ルートの絶対パスが必要です"; return false; }
 		if (!candidate.projectRoot.empty() && !candidate.projectRoot.is_absolute()) { error = "制作ルートは絶対パスで指定してください"; return false; }
 		if (!candidate.scene.empty()) {
 			const auto normalized = candidate.scene.lexically_normal();

@@ -54,12 +54,14 @@ namespace MagEngine {
 		Camera *GetCurrentCamera() const;
 
 		/// \brief 全てのカメラの更新
-		void UpdateAll(LineManager &lineManager);
+		void UpdateAll(LineManager &lineManager, float dt = 1.0f / 60.0f);
+		/// @brief 編集ビューのカメラを優先する。呼び出し側が所有し、破棄前に解除する。
+		void SetViewportCamera(Camera *camera) { viewportCamera_ = camera; }
 		/// @brief 所有する全カメラの縦横比を描画寸法へ合わせる
 		void SetRenderAspect(float aspect);
 
 		/// @brief デバックカメラの更新
-		void DebugCameraUpdate();
+		void DebugCameraUpdate(float dt = 1.0f / 60.0f);
 
 		/// @brief デバックカメラの呼び出し
 		void ChangeDebugCamera();
@@ -93,6 +95,8 @@ namespace MagEngine {
 		//========================================
 		// 現在のカメラ名
 		std::string currentCameraName_;
+		Camera *viewportCamera_ = nullptr;
+		float renderAspect_ = 0;
 		// 過去のカメラ名
 		std::string previousCameraName_;
 

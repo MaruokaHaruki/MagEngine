@@ -15,7 +15,7 @@ namespace MagEngine {
 	class EditorRenderable {
 	public:
 		virtual ~EditorRenderable() = default;
-		virtual void Update(const EditorObjectRecord &record, Camera &camera, const FrameTime &time) = 0;
+		virtual void Update(const EditorObjectRecord &record, const EditorDocument &document, Camera &camera, const FrameTime &time) = 0;
 		virtual void RegisterRenderables(RenderWorld &world) = 0;
 		virtual EditorBounds GetBounds() const = 0;
 	};

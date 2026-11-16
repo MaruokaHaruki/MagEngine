@@ -313,7 +313,7 @@ namespace MagEngine {
 		CloudRenderItem item{};
 		item.cloud = this;
 		item.visible = true;
-		renderWorld.SetCloud(item);
+		renderWorld.AddCloud(item);
 	}
 
 	///--------------------------------------------------------------

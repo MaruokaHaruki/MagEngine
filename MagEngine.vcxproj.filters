@@ -613,6 +613,8 @@
   <ItemGroup>
     <Filter Include="application" />
     <Filter Include="application\editor" />
+    <Filter Include="application\scene" />
+    <Filter Include="application\scene\generated" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="application\EngineApp.cpp"><Filter>application</Filter></ClCompile>
     <ClInclude Include="application\EngineApp.h"><Filter>application</Filter></ClInclude>
@@ -620,5 +622,10 @@
     <ClInclude Include="application\editor\EditorHost.h"><Filter>application\editor</Filter></ClInclude>
     <ClCompile Include="application\editor\EditorLaunchOptions.cpp"><Filter>application\editor</Filter></ClCompile>
     <ClInclude Include="application\editor\EditorLaunchOptions.h"><Filter>application\editor</Filter></ClInclude>
+    <ClCompile Include="application\scene\GameScene.cpp"><Filter>application\scene</Filter></ClCompile>
+    <ClCompile Include="application\scene\SceneSources.cpp"><Filter>application\scene</Filter></ClCompile>
+    <ClCompile Include="application\scene\generated\*.cpp"><Filter>application\scene\generated</Filter></ClCompile>
+    <ClInclude Include="application\scene\GameScene.h"><Filter>application\scene</Filter></ClInclude>
+    <ClInclude Include="application\scene\SceneSources.h"><Filter>application\scene</Filter></ClInclude>
   </ItemGroup>
 </Project>

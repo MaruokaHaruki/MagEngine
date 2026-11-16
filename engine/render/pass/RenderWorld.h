@@ -83,10 +83,10 @@ namespace MagEngine {
 		void AddText(TextRenderer *renderer);
 
 		/// @brief フレームで使用するCloudを登録
-		void SetCloud(const CloudRenderItem &item);
+		void AddCloud(const CloudRenderItem &item);
 
 		/// @brief 登録済みCloudを取得
-		const CloudRenderItem *GetCloud() const;
+		const std::vector<CloudRenderItem> &GetClouds() const { return cloudItems_; }
 
 		/// @brief フレームで使用するSkyboxを登録
 		void SetSkybox(const SkyboxRenderItem &item);
@@ -123,7 +123,7 @@ namespace MagEngine {
 	private:
 		// NOTE: SceneやGameObjectの所有権は持たない。参照先は描画完了までScene側が保持する。
 		std::optional<SkyboxRenderItem> skyboxItem_;
-		std::optional<CloudRenderItem> cloudItem_;
+		std::vector<CloudRenderItem> cloudItems_;
 		std::vector<OpaqueRenderItem> opaqueItems_;
 		std::vector<TrailRenderItem> trailItems_;
 		std::vector<SpriteRenderItem> spriteItems_;

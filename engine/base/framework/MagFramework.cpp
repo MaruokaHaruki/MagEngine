@@ -391,31 +391,42 @@ namespace MagEngine {
 		if (hasPreviousFrameTime_) {
 			rawDeltaTime = std::chrono::duration<float>(currentFrameTime - previousFrameTime_).count();
 		}
+#if !ENABLE_IMGUI
+		Input::GetInstance()->Update();
+#endif
 		previousFrameTime_ = currentFrameTime;
 		hasPreviousFrameTime_ = true;
 		const FrameTime frameTime = FrameTime::Create(rawDeltaTime);
 		//========================================
 		// デバックカメラの呼び出し1,2
+#ifdef _DEBUG
 		if (Input::GetInstance()->PushKey(DIK_1)) {
 			cameraManager_->SetCurrentCamera("DebugCamera");
 		}
 		if (Input::GetInstance()->PushKey(DIK_2)) {
 			cameraManager_->SetCurrentCamera("DefaultCamera");
 		}
+#endif
 
 		//========================================
 		// カメラの更新
-		cameraManager_->UpdateAll(*lineManager_);
+		cameraManager_->UpdateAll(*lineManager_, frameTime.unscaledDeltaTime);
+		const auto bindRenderCamera = [this](Camera *camera) {
+			DebugTextManager::GetInstance()->SetCamera(camera);
+			lineManager_->SetDefaultCamera(camera);
+			object3dSetup_->SetDefaultCamera(camera);
+			particleSetup_->SetDefaultCamera(camera);
+			skyboxSetup_->SetDefaultCamera(camera);
+			trailEffectSetup_->SetDefaultCamera(camera);
+		};
+		auto *cameraBeforeApplication = cameraManager_->GetCurrentCamera();
+		bindRenderCamera(cameraBeforeApplication);
 
 		//========================================
 		// デバックテキストの更新（カメラ更新後に実行）
-		DebugTextManager::GetInstance()->SetCamera(cameraManager_->GetCurrentCamera());
 		DebugTextManager::GetInstance()->Update();
 
 		//========================================
-		// ラインの更新
-		// カメラの更新
-		lineManager_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
 		// ラインの更新
 		lineManager_->Update();
 
@@ -424,28 +435,16 @@ namespace MagEngine {
 		lightManager_->Update();
 
 		//========================================
-		// Object3Dのカメラ設定の更新
-		object3dSetup_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
-		// particleのカメラ設定の更新
-		particleSetup_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
-		// skyboxのカメラ設定の更新
-		skyboxSetup_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
-		// TrailEffectのカメラ設定の更新
-		trailEffectSetup_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
-
-		//========================================
 		// トレイルエフェクトマネージャの更新
 		trailEffectManager_->Update(frameTime.unscaledDeltaTime);
 
 		//========================================
-		// インプットの更新
-#if !ENABLE_IMGUI
-		Input::GetInstance()->Update();
-#endif
-
-		//========================================
 		// アプリケーションの更新
 		UpdateApplication(frameTime);
+		// 再生停止やゲーム側の切替が描画登録の直前に起きても、描画先を同じカメラへ揃える。
+		if (auto *camera = cameraManager_->GetCurrentCamera(); camera != cameraBeforeApplication) {
+			bindRenderCamera(camera);
+		}
 	}
 
 	///=============================================================================
