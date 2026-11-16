@@ -392,7 +392,7 @@ namespace MagEngine {
 			panels_->error = "削除の前に Play 中の変更の反映候補を確定してください";
 			return;
 		}
-		const auto message = std::wstring(L"開いているシーンと専用 C++ を obj/DeletedScenes へ移動しますか？\n未保存の編集は破棄されます。\n\n") + scenePath_.native();
+		const auto message = std::wstring(L"開いているシーンと専用 C++ を .magengine/DeletedScenes へ移動しますか？\n未保存の編集は破棄されます。\n\n") + scenePath_.native();
 		const auto owner = context_->graphics->GetWinApp().GetWindowHandle();
 		if (MessageBoxW(owner, message.c_str(), L"MagEngine シーン削除", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) { return; }
 		std::filesystem::path archive;

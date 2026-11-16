@@ -8,7 +8,7 @@ status: 2プロジェクト構成へ整理
 
 ## 現行の構成
 
-MagEngine.sln は MagEngine 実行プロジェクト1つ。engine と application の依存方向はアプリからエンジンへ保つ。成果物は project と同階層の Generated に構成別で置く。ビルド中間ファイルは project 内の obj に置く。起動方法は README.md を参照。
+MagEngine.sln は MagEngine 実行プロジェクト1つ。engine と application の依存方向はアプリからエンジンへ保つ。実行成果物は project と同階層の Generated に構成別で置く。ビルド中間ファイルは Generated/Intermediate 以下にプラットフォーム・構成別で置く。起動方法は README.md を参照。
 
 ## 旧構成の決定（履歴）
 

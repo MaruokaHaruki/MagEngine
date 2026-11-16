@@ -9,8 +9,7 @@
 namespace MagEngine {
     ///=============================================================================
     /// 起動設定とシーン生成の接続
-    EngineApp::EngineApp(EditorLaunchOptions options, EditorHost::SceneFactory sceneFactory)
-        : launchOptions_(std::move(options)), sceneFactory_(std::move(sceneFactory)) {
+    EngineApp::EngineApp(EditorLaunchOptions options, EditorHost::SceneFactory sceneFactory) : launchOptions_(std::move(options)), sceneFactory_(std::move(sceneFactory)) {
         if (!sceneFactory_) {
             // 制作・配布でルートが変わっても、アプリ側では同じ相対パスでシーンを選択できる。
             sceneFactory_ = [root = launchOptions_.projectRoot.lexically_normal()](const auto &savedPath) {
@@ -46,11 +45,15 @@ namespace MagEngine {
     /// 部分初期化にも対応した終了処理
     void EngineApp::FinalizeApplication() {
 #ifdef _DEBUG
-        if (editorUiSystem_) { std::string error; if (!editorUiSystem_->SaveWorkspaceSession(error)) Logger::Log(error, Logger::LogLevel::Warning); }
+        if (editorUiSystem_) {
+            std::string error;
+            if (!editorUiSystem_->SaveWorkspaceSession(error)) Logger::Log(error, Logger::LogLevel::Warning);
+        }
 #endif // _DEBUG
         if (editorHost_) {
             if (win_) win_->SetCloseRequestHandler({});
-            editorHost_->Finalize(); editorHost_.reset();
+            editorHost_->Finalize();
+            editorHost_.reset();
         }
     }
 }
