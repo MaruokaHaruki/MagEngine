@@ -11,13 +11,9 @@
 
 ## 改修前に読む文書
 
-- [ゲーム層・エンジン層分離設計](docs/MagEngine/MagEngine_06_ゲーム層エンジン層分離設計.md)
-- [文書索引](docs/MagEngine/MagEngine_00_索引.md)
-- [改良方針](docs/MagEngine/MagEngine_01_改良方針.md)
+- [現在の制作目標と着手順](docs/MagEngine/Production_Goal.md)
 - [コーディングルール](docs/MagEngine/MagEngine_02_コーディングルール.md)
 - [改修仕様](docs/MagEngine/MagEngine_03_改修仕様.md)
-- [仕様・改修履歴](docs/MagEngine/MagEngine_04_仕様改修履歴.md)
-- [制作体験改修プラン](docs/MagEngine/MagEngine_05_制作体験改修プラン.md)
 - [既存のコメント詳細規約](docs/COMMENT_RULES_FOR_CODEX.md)
 
 ## 必須事項
@@ -34,7 +30,7 @@
 - 外部入力・ファイル・API失敗・容量超過の検証を assert だけに依存させない。
 - 所有権、CPU/GPUの参照寿命、時間の単位、更新回数を明確にする。
 - 不具合修正には原因を直接確認する最小限の回帰テストを付ける。テスト数を増やすことを目的にしない。
-- 実装変更時は対応する仕様と履歴を同時に更新する。実装済みと検証済みを区別する。
+- 実装変更時は対応する仕様を同時に更新し、変更理由と検証結果を変更記録に残す。実装済みと検証済みを区別する。
 - 文書の正本はリポジトリ側。Obsidianへの反映は実施状況を報告し、未反映を反映済みとしない。
 - ユーザーの変更を上書きしない。externals/ は原則変更しない。
 - 最終報告に変更内容、実際に行った確認、未確認事項と残るリスクを書く。

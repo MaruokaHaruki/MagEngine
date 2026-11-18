@@ -31,7 +31,9 @@
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
   </PropertyGroup>
   <ItemGroup>
-    <ClCompile Include="engine\**\*.cpp;application\**\*.cpp;main.cpp" />
+    <ClCompile Include="engine\**\*.cpp;application\**\*.cpp" />
+    <ClCompile Include="main.cpp" Condition="'$(MagEngineRegression)'!='true'" />
+    <ClCompile Include="tests\ProductionRegression.cpp" Condition="'$(MagEngineRegression)'=='true'" />
     <ClInclude Include="engine\**\*.h;application\**\*.h" />
   </ItemGroup>
   <!-- NOTE: ImGuiは別プロジェクトを作らず、外部ソースをそのまま利用する。 -->
@@ -47,6 +49,7 @@
   <!-- NOTE: 外部依存はソリューションに追加せず、x64を明示してビルドする。 -->
   <PropertyGroup>
     <DirectXTexOutputDir>$(IntDir)DirectXTex\</DirectXTexOutputDir>
+    <TargetName Condition="'$(MagEngineRegression)'=='true'">MagEngineRegression</TargetName>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <Link><SubSystem>Windows</SubSystem>

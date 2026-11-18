@@ -41,21 +41,7 @@ namespace MagEngine {
 			return {rect.x + (clip.x / clip.w + 1) * rect.width * 0.5f, rect.y + (1 - clip.y / clip.w) * rect.height * 0.5f};
 		}
 
-		/// @brief 空間画像の親階層だけを解決し、描画とギズモ移動の逆変換で共有する。
-		MagMath::Matrix4x4 SpatialSpriteParent(const EditorObjectRecord &record, const EditorDocument &document) {
-			auto world = MagMath::MakeAffineMatrix({1, 1, 1}, {}, {});
-			auto parent = record.settings.value("parent", EditorObjectId{0});
-			// 編集途中の文書でも、循環や存在しない親で入力処理が停止しないようにする。
-			for (size_t depth = 0; parent && depth < document.objects.size(); ++depth) {
-				const auto *object = FindObject(document, parent);
-				if (!object) { break; }
-				const auto &pose = object->transform;
-				world = MagMath::Multiply4x4(world, MagMath::MakeAffineMatrix(pose.scale, pose.rotate, pose.translate));
-				parent = object->typeId == "sprite" && object->settings.value("mode", 0) != 0
-					? object->settings.value("parent", EditorObjectId{0}) : 0;
-			}
-			return world;
-		}
+
 	}
 
 	std::optional<MagMath::Vector2> ProjectViewportPoint(MagMath::Vector3 point, const ViewportRect &r, const MagMath::Matrix4x4 &viewProjection) {
@@ -97,8 +83,7 @@ namespace MagEngine {
 
 	MagMath::Matrix4x4 GetSpatialSpriteWorld(const EditorObjectRecord &record, const EditorDocument &document,
 		const MagMath::Matrix4x4 &cameraWorld) {
-		const auto &t = record.transform;
-		auto world = MagMath::Multiply4x4(MagMath::MakeAffineMatrix(t.scale, t.rotate, t.translate), SpatialSpriteParent(record, document));
+		auto world = SpatialSpriteWorldPose(record, document);
 		if (record.settings.value("mode", 0) == 2) {
 			// 親による位置と各軸の長さを保持し、表示面の向きだけ描画カメラへ合わせる。
 			for (size_t i = 0; i < 3; ++i) {
@@ -108,17 +93,6 @@ namespace MagEngine {
 			}
 		}
 		return world;
-	}
-
-	MagMath::Vector3 SpatialSpriteLocalDelta(const EditorObjectRecord &record, const EditorDocument &document, MagMath::Vector3 worldDelta) {
-		using namespace DirectX;
-		XMVECTOR determinant;
-		const auto inverse = XMMatrixInverse(&determinant, LoadMatrix(SpatialSpriteParent(record, document)));
-		const float det = XMVectorGetX(determinant);
-		if (!std::isfinite(det) || det == 0) { return {}; }
-		XMFLOAT3 local;
-		XMStoreFloat3(&local, XMVector3TransformNormal(XMVectorSet(worldDelta.x, worldDelta.y, worldDelta.z, 0), inverse));
-		return {local.x, local.y, local.z};
 	}
 
 	ViewportRect GetScreenSpriteRect(const EditorObjectRecord &record, MagMath::Vector2 canvasSize, const ViewportRect &target) {

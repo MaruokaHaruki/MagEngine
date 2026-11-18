@@ -1,4 +1,5 @@
 #pragma once
+#include <bitset>
 #include <windows.h>
 #include <Xinput.h>
 #include <dinput.h>
@@ -38,6 +39,10 @@ namespace MagEngine {
 		* \brief  Update 更新
 		*/
 		void Update();
+		/// @brief フレームの押下を次のゲームtickまで保持する。
+		void CaptureSimulationInput();
+		void BeginSimulationTick() { simulationTick_ = true; }
+		void EndSimulationTick();
 		/// @brief ゲーム向け読取の許可。falseでもOS状態の取得とImGui入力は維持する
 		void SetApplicationInputEnabled(bool enabled) { applicationInputEnabled_ = enabled; }
 		/// @brief UI描画後、ゲーム更新前に1回設定。nulloptなら従来のウィンドウ基準へ戻る
@@ -265,6 +270,10 @@ namespace MagEngine {
 		bool uiInputRead_ = false;
 		std::optional<EditorViewportInputState> applicationViewport_;
 		bool suppressViewportTriggers_ = false;
+		bool simulationTick_ = false;
+		std::bitset<256> simulationKeys_;
+		std::bitset<3> simulationMouse_;
+		WORD simulationButtons_ = 0;
 		friend struct EditorInputTests; // デバイス取得後の境界状態をCPUで直接検証する
 	};
 }

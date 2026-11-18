@@ -46,7 +46,7 @@ namespace MagEngine {
 		/// @param srvSetup SrvSetupポインタ
 		void Initialize(DirectXCore *dxManager, const std::string &textureDirectoryPath, SrvSetup *srvSetup);
 
-		/// @brief LoadTexture テクスチャファイルの読み込み
+		/// @brief 描画スレッドで読み込む。失敗時は例外を返し、再試行できる。
 		/// @param filePath ファイルパス
 		void LoadTexture(const std::string &filePath);
 
@@ -79,6 +79,8 @@ namespace MagEngine {
 		void RefreshRenderTextureViews();
 
 	private:
+		const TextureData &RequireTexture(const std::string &filePath) const;
+
 		//========================================
 		// DirectXCoreポインタ
 		DirectXCore *dxCore_ = nullptr;

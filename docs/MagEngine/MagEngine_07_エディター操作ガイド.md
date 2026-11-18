@@ -31,7 +31,7 @@ Visual Studio／VS CodeのDebug起動は制作元を開く。直接起動する�
 & ..\Generated\Debug\MagEngine.exe --editor --project "C:\Users\harukichimaru\Workspace\30_School\MagEngine\project"
 ```
 
-Debugの引数なし起動は空の制作画面です。この場合はexeの配置先が資産・保存の基準になります。制作元の資産を編集する場合は上記の --editor --project を明示してください。Releaseの引数なし起動は制作UIなしの空文書です。旧ゲームは起動しません。
+引数なし起動は既定の scene.json があれば開き、なければ空文書になります。通常の出力構成ではDebugが制作元を自動検出します。制作元を明示するには --editor --project を指定します。Releaseは制作UIなしで実行します。
 
 保存文書を指定する場合は`--scene resources/config/scenes/scene.json`を追加する。Releaseでも`--project <root> --scene <relative-file>`で文書からObject3dを生成できるが、`--editor`はDebug専用。
 
@@ -58,13 +58,13 @@ Debugの引数なし起動は空の制作画面です。この場合はexeの配
 
 再生中のUndo／Redoは再生セッションだけを対象にする。シミュレーションによる移動・時間・粒子等を保存候補へ混ぜない。再生中は追加・複製・削除・文書の読込を無効にする。反映候補を残したまま次の再生や終了は行わず、候補の選択を促す。
 
-シーンごとのゲーム処理は、ファイルメニューに表示される `application/scene/generated/` の専用 C++ を開いて書く。`OnEnter` は開始時の初期化、`OnUpdate` は毎フレームの更新で、`dt` の単位は秒。初回保存または既存シーンの読込でファイルが作られる。対応するクラスは再ビルド後に自動で選ばれる。Play を停止すると実行インスタンスを破棄する。
+シーンごとのゲーム処理は、ファイルメニューに表示される `application/scene/generated/` の専用 C++ を開いて書く。`OnEnter` は開始時の初期化、`OnUpdate` は60Hzの固定更新で、`dt` の単位は秒。初回保存または既存シーンの読込でファイルが作られる。対応するクラスは再ビルド後に自動で選ばれる。Play を停止すると実行インスタンスを破棄する。
 
 シーンを削除するときは「このシーンを削除」を選ぶ。JSON と専用 C++ は `.magengine/DeletedScenes/` の同じ退避フォルダへ移動される。復元する場合は、そのフォルダから元のプロジェクト相対位置へ戻す。
 
 ## 保存・読込の注意
 
-- モデル参照はresources基準で`model/foo.obj`の形式。IDと設定を含む文書バージョンは1。
+- モデル参照はresources基準で`model/foo.obj`の形式。IDと設定を含む文書バージョンは2。
 - Blender読込は既存データを上書きせず、新しい編集文書へ変換する。初期版はフラットなMESH／EMPTYのみ。階層・Collider等は対応外として拒否する。
 - 読込失敗時は現在の文書を維持する。外部で変更されたファイルはそのまま上書きせず、再読込か別名保存を促す。
 - 保存失敗時は元ファイルと未保存状態を維持する。原因は「資産・メッセージ」に表示する。

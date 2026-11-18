@@ -3,6 +3,7 @@
  * \brief 再生中のオブジェクトとC++コンポーネントの管理
  *********************************************************************/
 #pragma once
+#include <span>
 
 #include "engine/editor/EditorDocument.h"
 #include <functional>
@@ -53,7 +54,8 @@ namespace MagEngine {
         /// @brief モデルのローカル中心と全幅を返す境界の取得関数。
         using ModelBox = std::function<std::pair<MagMath::Vector3, MagMath::Vector3>(const EditorObjectRecord &)>;
         /// @brief 判定と可視化で共有するワールド軸平行箱を返す。判定なしでは空を返す。
-        static std::optional<CollisionBox> GetCollisionBox(const EditorObjectRecord &record, const ModelBox &modelBox);
+        static std::optional<CollisionBox> GetCollisionBox(const EditorObjectRecord &record, const ModelBox &modelBox,
+            const EditorDocument *document = nullptr);
         /// @brief 静止箱とトリガーの移動判定で共有するワールド単位の許容幅。
         static constexpr float kContactTolerance = 1e-5f;
         /// @brief わずかな丸め誤差を許容して、静止箱の面や辺の接触を判定する。
@@ -74,6 +76,18 @@ namespace MagEngine {
         /// @brief ワールド軸の固定を適用し、移動経路の最初の固体接触まで進む。
         /// @details fraction は要求した移動量に対する割合。触れた状態からのトリガー接触は 0。
         ObjectMoveResult MoveAndCollide(ObjectHandle handle, MagMath::Vector3 displacement);
+        struct Motion {
+            ObjectHandle object;
+            MagMath::Vector3 displacement;
+        };
+        struct MotionHit {
+            ObjectHandle first, second;
+            ColliderMode mode;
+            float fraction;
+        };
+        /// @brief 共通の開始姿勢と予定変位で接触を照会する。未指定の物体は静止し、姿勢は変更しない。
+        /// @details 固体とトリガーを時刻、ID順で返す。停止や命中後の処理は呼出側で決める。
+        std::vector<MotionHit> SweepMotions(std::span<const Motion> motions) const;
         /// @brief 停止中も含め、現在触れている相手を取得する。fractionは0。
         std::vector<ObjectContact> Contacts(ObjectHandle handle) const;
         /// @brief 固定した成分を保持して回転を設定する。指定値はラジアン。
@@ -106,6 +120,8 @@ namespace MagEngine {
 
         /// @brief 次の更新境界で複製する。設定関数には新しいハンドルを渡す。
         using SpawnSetup = std::function<void(World &, ObjectHandle)>;
+        using SpawnValidator = std::function<bool(const EditorDocument &, std::string &)>;
+        void SetSpawnValidator(SpawnValidator validator) { spawnValidator_ = std::move(validator); }
         void RequestSpawn(EditorObjectRecord record, SpawnSetup setup = {});
         void RequestDestroy(ObjectHandle handle);
         /// @brief コンポーネント更新後に破棄、生成の順に予約を反映する。
@@ -120,6 +136,8 @@ namespace MagEngine {
         EditorDocument &document_;
         const uint64_t token_;
         ModelBox modelBox_;
+        SpawnValidator spawnValidator_;
+        void ValidateSpawn(const EditorObjectRecord &record) const;
         std::map<EditorObjectId, std::vector<std::unique_ptr<Component>>> components_;
         struct GravityState {
             float velocity = 0;

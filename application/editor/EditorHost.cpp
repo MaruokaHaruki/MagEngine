@@ -176,7 +176,13 @@ namespace MagEngine {
 			const auto handle = runtimeWorld_->Find(id);
 			if (const auto *transform = runtimeWorld_->TryGetTransform(handle)) {
 				try {
-					runtimeWorld_->MoveAndCollide(handle, target - transform->translate);
+					auto delta = target - transform->translate;
+					auto &document = session_.Runtime();
+					const auto *record = FindObject(document, id);
+					if (record && record->typeId == "sprite" && record->settings.value("mode", 0) != 0) {
+						delta = SpatialSpriteWorldDelta(*record, document, delta);
+					}
+					runtimeWorld_->MoveAndCollide(handle, delta);
 				} catch (const std::exception &error) {
 					panels_->error = error.what();
 				}
@@ -447,6 +453,9 @@ namespace MagEngine {
 					return std::pair{(bounds.min + bounds.max) * 0.5f,
 						MagMath::Vector3{(std::max)(size.x, minimum), (std::max)(size.y, minimum), (std::max)(size.z, minimum)}};
 				});
+			runtimeWorld_->SetSpawnValidator([this](const EditorDocument &candidate, std::string &error) {
+				return store_->ValidateAssets(candidate, error);
+			});
 			runtimeScene_ = sceneFactory_ ? sceneFactory_(scenePath_) : nullptr;
 			if (runtimeScene_ && !runtimeScene_->OnEnter(*runtimeWorld_, panels_->error)) {
 				if (panels_->error.empty()) { panels_->error = "ゲームシーンを開始できません"; }
@@ -463,6 +472,9 @@ namespace MagEngine {
 	void EditorHost::StopRuntime() {
 		runtimeScene_.reset();
 		runtimeWorld_.reset();
+		runtimeStep_.Reset();
+		runtimeWasPaused_ = false;
+		Input::GetInstance()->EndSimulationTick();
 		session_.Stop();
 		hasApplied_ = false;
 		if (options_.editor && panels_) {
@@ -504,12 +516,24 @@ namespace MagEngine {
 			camera_.SetAspectRatio(static_cast<float>(renderSize.width) / renderSize.height);
 		}
 		ProcessRequest();
-		if (runtimeWorld_ && !session_.IsPaused()) {
+		if (runtimeWorld_ && session_.IsPaused()) {
+			runtimeStep_.Reset();
+			runtimeWasPaused_ = true;
+			Input::GetInstance()->EndSimulationTick();
+		} else if (runtimeWorld_ && !std::exchange(runtimeWasPaused_, false)) {
 			try {
+				auto &input = *Input::GetInstance();
+				input.CaptureSimulationInput();
 				auto &runtime = session_.Runtime();
-				if (runtimeUpdate_) { runtimeUpdate_(frameTime, runtime); }
-				if (runtimeScene_) { runtimeScene_->OnUpdate(*runtimeWorld_, frameTime.unscaledDeltaTime); }
-				runtimeWorld_->Update(frameTime.unscaledDeltaTime);
+				const auto tickTime = FrameTime::Create(static_cast<float>(FixedStep::kSeconds));
+				const int ticks = runtimeStep_.Advance(frameTime.unscaledDeltaTime);
+				for (int tick = 0; tick < ticks; ++tick) {
+					input.BeginSimulationTick();
+					if (runtimeUpdate_) { runtimeUpdate_(tickTime, runtime); }
+					if (runtimeScene_) { runtimeScene_->OnUpdate(*runtimeWorld_, tickTime.unscaledDeltaTime); }
+					runtimeWorld_->Update(tickTime.unscaledDeltaTime);
+					input.EndSimulationTick();
+				}
 			} catch (const std::exception &e) {
 				const std::string error = e.what();
 				StopRuntime();

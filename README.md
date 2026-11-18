@@ -2,6 +2,8 @@
 
 DirectX 12 と C++20 のゲーム制作環境です。
 
+開発の到達点と着手順は [現在の制作目標](docs/MagEngine/Production_Goal.md) を参照してください。
+
 Visual Studio で `MagEngine.sln` を開き、`Debug | x64` を選んで F5 を押すと制作画面が開きます。既定シーンは `resources/config/scenes/scene.json` です。Release は配布された既定シーンを制作UIなしで実行します。
 
 - `engine/` はエンジン本体

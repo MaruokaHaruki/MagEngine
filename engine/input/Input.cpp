@@ -22,6 +22,31 @@ namespace MagEngine {
 		applicationViewport_ = std::move(state);
 	}
 
+	///=============================================================================
+	/// ゲームtickへ押下を一度だけ渡す
+	void Input::CaptureSimulationInput() {
+		if (!IsApplicationInputEnabled() || suppressViewportTriggers_) {
+			EndSimulationTick();
+			return;
+		}
+		for (int key = 0; key < 256; ++key) {
+			if (TriggerKey(key)) { simulationKeys_.set(key); }
+		}
+		for (int button = 0; button < 3; ++button) {
+			if (TriggerMouseButton(button)) { simulationMouse_.set(button); }
+		}
+		if (controllerConnected_) {
+			simulationButtons_ |= static_cast<WORD>(controllerState_.Gamepad.wButtons & ~controllerStatePrev_.Gamepad.wButtons);
+		}
+	}
+
+	void Input::EndSimulationTick() {
+		simulationTick_ = false;
+		simulationKeys_.reset();
+		simulationMouse_.reset();
+		simulationButtons_ = 0;
+	}
+
 	Input *Input::GetInstance() {
 		static Input instance;
 		return &instance;
@@ -183,6 +208,7 @@ namespace MagEngine {
 		if(buttonNumber < 0 || buttonNumber >= 3) {
 			return false;
 		}
+		if (simulationTick_ && !uiInputRead_) { return simulationMouse_.test(buttonNumber); }
 		return mouseButtons_[buttonNumber] && !mouseButtonsPrev_[buttonNumber];
 	}
 
@@ -200,6 +226,7 @@ namespace MagEngine {
 	bool Input::TriggerKey(int keyCode) const {
 		if (suppressViewportTriggers_ && !uiInputRead_) { return false; }
 		if (!IsApplicationInputEnabled() || keyCode < 0 || keyCode >= 256) { return false; }
+		if (simulationTick_ && !uiInputRead_) { return simulationKeys_.test(keyCode); }
 		return ( ( keyState_[keyCode] & 0x80 ) != 0 ) && ( ( keyStatePrev_[keyCode] & 0x80 ) == 0 );
 	}
 
@@ -226,6 +253,7 @@ namespace MagEngine {
 		if(!IsApplicationInputEnabled() || !controllerConnected_) {
 			return false;
 		}
+		if (simulationTick_ && !uiInputRead_) { return (simulationButtons_ & button) != 0; }
 		return ( ( controllerState_.Gamepad.wButtons & button ) != 0 ) && ( ( controllerStatePrev_.Gamepad.wButtons & button ) == 0 );
 	}
 

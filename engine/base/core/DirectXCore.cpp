@@ -867,14 +867,7 @@ namespace MagEngine {
 			IID_PPV_ARGS(&resource));
 		//========================================
 		// エラーチェック
-#ifdef _DEBUG
-		assert(SUCCEEDED(hr));
-#endif // _DEBUG
-		if(FAILED(hr)) {
-			// 深度ステンシルテクスチャの生成がうまくいかなかったので起動できない
-			Log("Failed to create depth stencil texture resource.", Logger::LogLevel::Error);
-			return nullptr;
-		}
+if (FAILED(hr)) { throw std::runtime_error("CreateTextureResource failed: " + std::to_string(hr)); }
 		//========================================
 		// 出力
 		return resource;
@@ -892,7 +885,8 @@ namespace MagEngine {
 		//=======================================
 		// 中間リソースの作成
 		std::vector<D3D12_SUBRESOURCE_DATA> subresource;
-		DirectX::PrepareUpload(device_.Get(), mipImages.GetImages(), mipImages.GetImageCount(), mipImages.GetMetadata(), subresource);
+		const HRESULT hr = DirectX::PrepareUpload(device_.Get(), mipImages.GetImages(), mipImages.GetImageCount(), mipImages.GetMetadata(), subresource);
+		if (FAILED(hr) || subresource.empty()) { throw std::runtime_error("PrepareUpload failed: " + std::to_string(hr)); }
 		// Subresourceの数を元に、コピー元となるintermediateResourceに必要なサイズを計算する
 		uint64_t intermediateSize = GetRequiredIntermediateSize(texture.Get(), 0, UINT(subresource.size()));
 		// 計算したサイズでintermediateResourceを作る
@@ -900,7 +894,9 @@ namespace MagEngine {
 		//=======================================
 		// データ転送をコマンドに積む
 		// interにsubreのデータを書き込み、textureに転送する
-		UpdateSubresources(commandList_.Get(), texture.Get(), intermediateResource.Get(), 0, 0, UINT(subresource.size()), subresource.data());
+		if (!intermediateResource || UpdateSubresources(commandList_.Get(), texture.Get(), intermediateResource.Get(), 0, 0, UINT(subresource.size()), subresource.data()) == 0) {
+			throw std::runtime_error("Texture upload could not be recorded");
+		}
 		//=======================================
 		// 読み込み変更コマンド
 		D3D12_RESOURCE_BARRIER barrier{};

@@ -3,6 +3,7 @@
  * \brief DPI適用後の画像座標とワールド座標の選択計算
  *********************************************************************/
 #pragma once
+#include "engine/scene/SceneTransform.h"
 #include "EditorDocument.h"
 #include "engine/math/structure/common/Vector2.h"
 #include <optional>
@@ -28,8 +29,6 @@ namespace MagEngine {
 	/// @note 空間画像にのみ使用する。画面UIの位置はGetScreenSpriteRectで求める。
 	MagMath::Matrix4x4 GetSpatialSpriteWorld(const EditorObjectRecord &record, const EditorDocument &document,
 		const MagMath::Matrix4x4 &cameraWorld);
-	/// @brief ワールド軸の移動量を親座標系へ変換する。平行移動の成分を除き、親の拡縮と回転を反映する。
-	MagMath::Vector3 SpatialSpriteLocalDelta(const EditorObjectRecord &record, const EditorDocument &document, MagMath::Vector3 worldDelta);
 	/// @brief 画面画像の中心アンカーを投影用の論理キャンバスから指定画像領域へ変換する。
 	ViewportRect GetScreenSpriteRect(const EditorObjectRecord &record, MagMath::Vector2 canvasSize, const ViewportRect &target);
 	struct EditorRay { MagMath::Vector3 origin; MagMath::Vector3 direction; };

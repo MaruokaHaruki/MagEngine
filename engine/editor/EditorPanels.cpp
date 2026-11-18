@@ -520,7 +520,7 @@ namespace MagEngine {
 				MagMath::Vector3{(std::max)(size.x, minimum), (std::max)(size.y, minimum), (std::max)(size.z, minimum)}};
 		};
 		for (const auto &record : document.objects) {
-			if (const auto box = World::GetCollisionBox(record, modelBox)) { boxes.push_back(*box); }
+			if (const auto box = World::GetCollisionBox(record, modelBox, &document)) { boxes.push_back(*box); }
 		}
 		// 接触し得るX区間だけを比較し、離れた判定箱同士の全組み合わせを調べない。
 		const auto left = [](const CollisionBox &box) { return box.center.x - box.size.x * 0.5f; };

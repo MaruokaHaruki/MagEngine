@@ -3,6 +3,7 @@
  * \brief Game側で編集文書の描画実体と再生セッションを所有する
  *********************************************************************/
 #pragma once
+#include "engine/base/time/FixedStep.h"
 #include "EditorLaunchOptions.h"
 #include "engine/scene/World.h"
 #include "engine/editor/EditorDocumentStore.h"
@@ -59,6 +60,8 @@ namespace MagEngine {
 		EditorPlaySession session_;
 		std::unique_ptr<Scene> runtimeScene_;
 		std::unique_ptr<World> runtimeWorld_;
+		FixedStep runtimeStep_;
+		bool runtimeWasPaused_ = false;
 		EditorTypeRegistry registry_;
 		std::unique_ptr<EditorDocumentStore> store_;
 		std::unique_ptr<EditorPanels> panels_;

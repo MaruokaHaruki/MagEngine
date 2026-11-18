@@ -3,6 +3,7 @@
  * \brief 実行文書への反映を更新境界で行う
  *********************************************************************/
 #include "World.h"
+#include "SceneTransform.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -74,13 +75,22 @@ namespace MagEngine {
 
     }
 
-    std::optional<CollisionBox> World::GetCollisionBox(const EditorObjectRecord &record, const ModelBox &modelBox) {
+    std::optional<CollisionBox> World::GetCollisionBox(const EditorObjectRecord &record, const ModelBox &modelBox,
+        const EditorDocument *document) {
         const auto mode = EffectiveMode(record);
         if (mode == ColliderMode::None) { return {}; }
         auto center = record.physics.center;
         auto size = record.physics.size;
         if (record.physics.collider == ColliderMode::Automatic && modelBox) {
             std::tie(center, size) = modelBox(record);
+        }
+        if (document && record.typeId == "sprite" && record.settings.value("mode", 0) != 0) {
+            const auto world = SpatialSpriteWorldPose(record, *document);
+            const auto &m = world.m;
+            return CollisionBox{MagMath::Conversion(center, world), {
+                std::abs(m[0][0]) * size.x + std::abs(m[1][0]) * size.y + std::abs(m[2][0]) * size.z,
+                std::abs(m[0][1]) * size.x + std::abs(m[1][1]) * size.y + std::abs(m[2][1]) * size.z,
+                std::abs(m[0][2]) * size.x + std::abs(m[1][2]) * size.y + std::abs(m[2][2]) * size.z}, mode};
         }
         const auto &transform = record.transform;
         center = Multiply(center, transform.scale);
@@ -166,12 +176,12 @@ namespace MagEngine {
         float stop = 1;
         const auto movingMode = EffectiveMode(*moving);
         if (movingMode != ColliderMode::None) {
-            const auto movingBox = *GetCollisionBox(*moving, modelBox_);
+            const auto movingBox = *GetCollisionBox(*moving, modelBox_, &document_);
             for (const auto &other : document_.objects) {
                 const auto mode = PairMode(movingMode, EffectiveMode(other));
                 if (other.id == handle.id || mode == ColliderMode::None ||
                     (stationary && mode == ColliderMode::Solid)) { continue; }
-                const auto fraction = SweepBox(movingBox, *GetCollisionBox(other, modelBox_), displacement, mode);
+                const auto fraction = SweepBox(movingBox, *GetCollisionBox(other, modelBox_, &document_), displacement, mode);
                 if (!fraction) { continue; }
                 result.contacts.push_back({{other.id, token_}, mode, *fraction});
                 if (mode == ColliderMode::Solid) { stop = (std::min)(stop, *fraction); }
@@ -180,19 +190,70 @@ namespace MagEngine {
             std::ranges::stable_sort(result.contacts, {}, &ObjectContact::fraction);
         }
         result.applied = displacement * stop;
-        moving->transform.translate = moving->transform.translate + result.applied;
+        const auto local = moving->typeId == "sprite" && moving->settings.value("mode", 0) != 0
+            ? SpatialSpriteLocalDelta(*moving, document_, result.applied) : result.applied;
+        moving->transform.translate = moving->transform.translate + local;
         return result;
+    }
+
+    ///=============================================================================
+    /// 動体の予定を同時に評価する
+    std::vector<World::MotionHit> World::SweepMotions(std::span<const Motion> motions) const {
+        if (motions.empty()) { return {}; }
+        std::map<EditorObjectId, MagMath::Vector3> planned;
+        for (const auto &motion : motions) {
+            if (!IsAlive(motion.object)) { throw std::invalid_argument("Motion object is not alive"); }
+            const auto &delta = motion.displacement;
+            if (!std::isfinite(delta.x) || !std::isfinite(delta.y) || !std::isfinite(delta.z)) {
+                throw std::invalid_argument("Motion displacement must be finite");
+            }
+            const auto &lock = FindObject(document_, motion.object.id)->physics.lockPosition;
+            if (!planned.try_emplace(motion.object.id, MagMath::Vector3{
+                lock[0] ? 0 : delta.x, lock[1] ? 0 : delta.y, lock[2] ? 0 : delta.z}).second) {
+                throw std::invalid_argument("Only one motion per object is allowed");
+            }
+        }
+        struct Body {
+            EditorObjectId id;
+            CollisionBox box;
+            MagMath::Vector3 displacement;
+            bool requested;
+        };
+        std::vector<Body> bodies;
+        for (const auto &record : document_.objects) {
+            if (const auto box = GetCollisionBox(record, modelBox_, &document_)) {
+                const auto motion = planned.find(record.id);
+                const bool requested = motion != planned.end();
+                bodies.push_back({record.id, *box, requested ? motion->second : MagMath::Vector3{}, requested});
+            }
+        }
+        std::ranges::sort(bodies, {}, &Body::id);
+        std::vector<MotionHit> hits;
+        for (size_t i = 0; i < bodies.size(); ++i) {
+            const auto &a = bodies[i];
+            for (size_t j = i + 1; j < bodies.size(); ++j) {
+                const auto &b = bodies[j];
+                if (!a.requested && !b.requested) { continue; }
+                const auto mode = PairMode(a.box.mode, b.box.mode);
+                const auto fraction = SweepBox(a.box, b.box, a.displacement - b.displacement, mode);
+                if (fraction) { hits.push_back({{a.id, token_}, {b.id, token_}, mode, *fraction}); }
+            }
+        }
+        std::ranges::sort(hits, [](const MotionHit &a, const MotionHit &b) {
+            return std::tie(a.fraction, a.first.id, a.second.id) < std::tie(b.fraction, b.first.id, b.second.id);
+        });
+        return hits;
     }
 
     std::vector<ObjectContact> World::Contacts(ObjectHandle handle) const {
         const auto *record = handle.world == token_ ? FindObject(std::as_const(document_), handle.id) : nullptr;
         if (!record || EffectiveMode(*record) == ColliderMode::None) { return {}; }
-        const auto box = *GetCollisionBox(*record, modelBox_);
+        const auto box = *GetCollisionBox(*record, modelBox_, &document_);
         std::vector<ObjectContact> result;
         for (const auto &other : document_.objects) {
             const auto mode = PairMode(EffectiveMode(*record), EffectiveMode(other));
             if (other.id == handle.id || mode == ColliderMode::None) { continue; }
-            const auto target = *GetCollisionBox(other, modelBox_);
+            const auto target = *GetCollisionBox(other, modelBox_, &document_);
             if (Touching(box, target)) {
                 result.push_back({{other.id, token_}, mode, 0});
             }
@@ -242,7 +303,7 @@ namespace MagEngine {
         std::vector<Body> bodies;
         bodies.reserve(document_.objects.size());
         for (auto &record : document_.objects) {
-            auto box = GetCollisionBox(record, modelBox_);
+            auto box = GetCollisionBox(record, modelBox_, &document_);
             if (!falls(record)) {
                 gravity_.erase(record.id);
                 if (box) { bodies.push_back({&record, box, nullptr, 0}); }
@@ -307,16 +368,29 @@ namespace MagEngine {
                     return std::tie(a.fraction, a.other.id) < std::tie(b.fraction, b.other.id);
                 });
             }
-            body.record->transform.translate.y += body.distance;
+            const MagMath::Vector3 displacement{0, body.distance, 0};
+            auto &record = *body.record;
+            record.transform.translate = record.transform.translate +
+                (record.typeId == "sprite" && record.settings.value("mode", 0) != 0
+                    ? SpatialSpriteLocalDelta(record, document_, displacement) : displacement);
         }
     }
 
     ///=============================================================================
     /// 更新と構造変更
     void World::RequestSpawn(EditorObjectRecord record, SpawnSetup setup) {
-        std::string error;
-        if (!ValidateObjectOptions(record, error)) { throw std::invalid_argument(error); }
+        ValidateSpawn(record);
         spawns_.push_back({std::move(record), std::move(setup)});
+    }
+
+    void World::ValidateSpawn(const EditorObjectRecord &record) const {
+        // 発行予定のIDと親参照を実行文書に反映する前に確認する。
+        auto candidate = document_;
+        if (!AddObject(candidate, record)) { throw std::overflow_error("実行時オブジェクトのIDを発行できません"); }
+        std::string error;
+        if (!ValidateDocument(candidate, error) || (spawnValidator_ && !spawnValidator_(candidate, error))) {
+            throw std::invalid_argument(error);
+        }
     }
 
     void World::RequestDestroy(ObjectHandle handle) {
@@ -351,6 +425,7 @@ namespace MagEngine {
             });
         }
         for (auto &spawn : spawns) {
+            ValidateSpawn(spawn.record);
             const auto id = AddObject(document_, std::move(spawn.record));
             if (!id) { throw std::runtime_error("実行時オブジェクトのIDを発行できません"); }
             if (spawn.setup) { spawn.setup(*this, {id, token_}); }

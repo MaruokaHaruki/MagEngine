@@ -8,6 +8,9 @@
  *********************************************************************/
 #include "TextureManager.h"
 #include <algorithm>
+#include <cctype>
+#include <format>
+#include <stdexcept>
 ///=============================================================================
 ///                        namespace MagEngine
 namespace MagEngine {
@@ -35,70 +38,54 @@ namespace MagEngine {
 	void TextureManager::LoadTexture(const std::string &filePath) {
 		// ディレクトリパスを追加
 		std::string fullPath = kTextureDirectoryPath + filePath;
+		if (textureDatas_.contains(fullPath)) { return; }
 
-		//---------------------------------------
-		// 読み込み済みテクスチャを検索
-		if (textureDatas_.contains(fullPath)) {
-			return;
+		// ファイルと容量を確認してからGPUへ転送を記録する。
+		if (!srvSetup_ || !srvSetup_->CanAllocate()) {
+			throw std::runtime_error("Texture SRV capacity unavailable: " + fullPath);
 		}
-
-		//---------------------------------------
-		// SRVの空きがあるかチェック
-		assert(srvSetup_->IsFull() == false);
-
-		//---------------------------------------
-		// テクスチャファイルを読んでプログラムを扱えるようにする
-		DirectX::ScratchImage image{};
-		std::wstring filePathW = WstringUtility::ConvertString(fullPath);
-		HRESULT hr;
-
-		// ファイル拡張子をチェックして読み込み関数を選択
-		// 小文字に変換してから比較
-		std::string lowerPath = fullPath;
-		std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), ::tolower);
-
-		if (lowerPath.find(".dds") != std::string::npos) {
-			// DDSファイルの読み込み
-			hr = DirectX::LoadFromDDSFile(filePathW.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image);
-			assert(SUCCEEDED(hr));
-
-			// DDSファイルの場合、キューブマップかどうかを確認
-			if (image.GetMetadata().IsCubemap()) {
-				// キューブマップの場合はミップマップ生成をスキップ
+		const auto check = [&fullPath](HRESULT hr, const char *operation) {
+			if (FAILED(hr)) {
+				throw std::runtime_error(std::format("{} failed for '{}': 0x{:08X}",
+					operation, fullPath, static_cast<unsigned>(hr)));
 			}
+		};
+		const auto widePath = WstringUtility::ConvertString(fullPath);
+		auto lowerPath = fullPath;
+		std::ranges::transform(lowerPath, lowerPath.begin(),
+			[](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+
+		DirectX::ScratchImage image;
+		if (lowerPath.ends_with(".dds")) {
+			check(DirectX::LoadFromDDSFile(widePath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image), "DDS decode");
 		} else {
-			// WICファイルの読み込み
-			hr = DirectX::LoadFromWICFile(filePathW.c_str(), DirectX::WIC_FLAGS_FORCE_SRGB, nullptr, image);
-			assert(SUCCEEDED(hr));
+			check(DirectX::LoadFromWICFile(widePath.c_str(), DirectX::WIC_FLAGS_FORCE_SRGB, nullptr, image), "WIC decode");
+		}
+		const auto &metadata = image.GetMetadata();
+		if (metadata.dimension != DirectX::TEX_DIMENSION_TEXTURE2D ||
+			metadata.arraySize != (metadata.IsCubemap() ? 6u : 1u)) {
+			throw std::runtime_error("Unsupported texture dimension or array size: " + fullPath);
+		}
+		if (!DirectX::IsCompressed(metadata.format) && !metadata.IsCubemap() && metadata.mipLevels == 1) {
+			DirectX::ScratchImage mipImages;
+			check(DirectX::GenerateMipMaps(image.GetImages(), image.GetImageCount(), metadata,
+				DirectX::TEX_FILTER_SRGB, 0, mipImages), "Mipmap generation");
+			image = std::move(mipImages);
 		}
 
-		//---------------------------------------
-		// mipmapの作成
-		DirectX::ScratchImage mipImages{};
-		// 圧縮フォーマットまたはキューブマップの場合はミップマップ生成をスキップ
-		if (DirectX::IsCompressed(image.GetMetadata().format) || image.GetMetadata().IsCubemap()) {
-			mipImages = std::move(image);
-		} else {
-			// mipmapの生成
-			hr = DirectX::GenerateMipMaps(image.GetImages(), image.GetImageCount(), image.GetMetadata(), DirectX::TEX_FILTER_SRGB, 0, mipImages);
-			assert(SUCCEEDED(hr));
+		// GPUコマンドが参照する資源の所有先を確保し、失敗したロードは登録から取り除く。
+		auto entry = textureDatas_.try_emplace(fullPath).first;
+		auto &textureData = entry->second;
+		try {
+			textureData.metadata = image.GetMetadata();
+			textureData.resource = dxCore_->CreateTextureResource(textureData.metadata);
+			textureData.interMediateResource = dxCore_->UploadTextureData(textureData.resource, image);
+		} catch (const std::exception &error) {
+			textureDatas_.erase(entry);
+			throw std::runtime_error("Texture upload failed for '" + fullPath + "': " + error.what());
 		}
-
-		//---------------------------------------
-		// 追加したテクスチャデータの参照を取得する
-		TextureData &textureData = textureDatas_[fullPath];
-
-		//---------------------------------------
-		// テクスチャデータの書き込
-		// テクスチャメタデータの取得
-		textureData.metadata = mipImages.GetMetadata();
-		// テクスチャリソースの作成
-		textureData.resource = dxCore_->CreateTextureResource(textureData.metadata);
-		// 中間リソース
-		textureData.interMediateResource = dxCore_->UploadTextureData(textureData.resource, mipImages);
-		// NOTE:Texture SRVは共通Resource DescriptorAllocatorから確保する
+		// 容量は入口で確認済み。この処理は描画スレッドだけで実行する。
 		textureData.srvHandle = dxCore_->GetResourceAllocator().Allocate();
-		assert(textureData.srvHandle.IsValid());
 
 		//---------------------------------------
 		// SRVの生成
@@ -132,71 +119,31 @@ namespace MagEngine {
 	}
 
 	///=============================================================================
-	///					SRVテクスチャインデックスの開始番号
+	/// 登録済みテクスチャの参照
+	const TextureData &TextureManager::RequireTexture(const std::string &filePath) const {
+		const auto key = filePath == "RenderTexture0" || filePath == "RenderTexture1"
+			? filePath : kTextureDirectoryPath + filePath;
+		const auto found = textureDatas_.find(key);
+		if (found == textureDatas_.end()) {
+			throw std::runtime_error("Texture is not loaded: " + key);
+		}
+		return found->second;
+	}
+
 	uint32_t TextureManager::GetTextureIndex(const std::string &filePath) {
-		// ディレクトリパスを追加
-		std::string fullPath = kTextureDirectoryPath + filePath;
-		if (filePath == "RenderTexture0" || filePath == "RenderTexture1") {
-			fullPath = filePath;
-		}
-
-		if (textureDatas_.contains(fullPath)) {
-			return textureDatas_.at(fullPath).srvHandle.index;
-		}
-		//---------------------------------------
-		// 検索化ヒットしない場合は停止
-		assert(0);
-		return 0;
+		return RequireTexture(filePath).srvHandle.index;
 	}
 
-	///=============================================================================
-	///						GPUハンドルの取得
 	D3D12_GPU_DESCRIPTOR_HANDLE TextureManager::GetSrvHandleGPU(const std::string &filePath) {
-		// ディレクトリパスを追加
-		std::string fullPath = kTextureDirectoryPath + filePath;
-		// レンダーテクスチャの場合は特別処理
-		if (filePath == "RenderTexture0" || filePath == "RenderTexture1") {
-			fullPath = filePath;
-		} else {
-			// 通常のテクスチャの場合はディレクトリパスを追加
-			fullPath = kTextureDirectoryPath + filePath;
-		}
-		// 範囲外指定チェック
-		assert(textureDatas_.contains(fullPath));
-		// テクスチャデータの参照を取得
-		TextureData &textureData = textureDatas_[fullPath];
-		return textureData.srvHandle.gpuHandle;
+		return RequireTexture(filePath).srvHandle.gpuHandle;
 	}
 
-	///=============================================================================
-	///						CPUハンドルの取得
 	D3D12_CPU_DESCRIPTOR_HANDLE TextureManager::GetSrvHandleCPU(const std::string &filePath) {
-		// ディレクトリパスを追加
-		std::string fullPath = kTextureDirectoryPath + filePath;
-		// レンダーテクスチャの場合は特別処理
-		if (filePath == "RenderTexture0" || filePath == "RenderTexture1") {
-			fullPath = filePath;
-		} else {
-			// 通常のテクスチャの場合はディレクトリパスを追加
-			fullPath = kTextureDirectoryPath + filePath;
-		}
-		// 範囲外指定チェック
-		assert(textureDatas_.contains(fullPath));
-		// テクスチャデータの参照を取得
-		TextureData &textureData = textureDatas_[fullPath];
-		return textureData.srvHandle.cpuHandle;
+		return RequireTexture(filePath).srvHandle.cpuHandle;
 	}
 
-	///=============================================================================
-	///						メタデータの取得
 	const DirectX::TexMetadata &TextureManager::GetMetadata(const std::string &filePath) {
-		// ディレクトリパスを追加
-		std::string fullPath = kTextureDirectoryPath + filePath;
-		// 範囲外指定チェック
-		assert(textureDatas_.contains(fullPath));
-		// テクスチャデータの参照を取得
-		TextureData &textureData = textureDatas_[fullPath];
-		return textureData.metadata;
+		return RequireTexture(filePath).metadata;
 	}
 
 	///=============================================================================
