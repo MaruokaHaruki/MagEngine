@@ -10,7 +10,9 @@
 #include <utility>
 #include "engine/math/structure/common/Matrix4x4.h"
 namespace MagEngine {
+	/// @brief ImGuiの画面座標上で画像が占める矩形。
 	struct ViewportRect { float x = 0; float y = 0; float width = 0; float height = 0; };
+	/// @brief 画像表示領域とレンダー解像度を、フレームの入力可否と合わせて保持する。
 	struct EditorViewportInputState {
 		ViewportRect imageRect;
 		MagMath::Vector2 renderSize{1280, 720};
@@ -31,7 +33,9 @@ namespace MagEngine {
 		const MagMath::Matrix4x4 &cameraWorld);
 	/// @brief 画面画像の中心アンカーを投影用の論理キャンバスから指定画像領域へ変換する。
 	ViewportRect GetScreenSpriteRect(const EditorObjectRecord &record, MagMath::Vector2 canvasSize, const ViewportRect &target);
+	/// @brief 選択判定を行うためのワールド座標の始点と方向。
 	struct EditorRay { MagMath::Vector3 origin; MagMath::Vector3 direction; };
+	/// @brief 選択対象の境界ボックス。最小・最大は対象のローカル座標。
 	struct EditorBounds { MagMath::Vector3 min{-0.5f, -0.5f, -0.5f}; MagMath::Vector3 max{0.5f, 0.5f, 0.5f}; };
 	/// @brief シーン画像を縦横比を保って収めた領域を返す
 	ViewportRect FitViewport(ViewportRect available, float aspect);

@@ -9,6 +9,7 @@
 namespace MagEngine {
 	class SkyboxSetup;
 
+	/// @brief シーンの背景として登録されたSkyboxを描画する。
 	class SkyboxRenderPass final : public IRenderPass {
 	public:
 		explicit SkyboxRenderPass(SkyboxSetup &skyboxSetup);

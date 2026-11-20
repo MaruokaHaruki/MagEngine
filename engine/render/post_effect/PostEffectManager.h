@@ -23,6 +23,7 @@ namespace MagEngine {
 	class DirectXCore;
 	class TextureManager;
 
+	/// @brief 有効なポストエフェクトを順に実行し、中間画像の切り替えと状態遷移を管理する。
 	class PostEffectManager {
 	public:
 		// 利用可能なエフェクト種別
@@ -52,6 +53,7 @@ namespace MagEngine {
 			AfterEffect,
 		};
 
+		/// @brief ポストエフェクト内で計画または記録された中間画像の状態遷移。
 		struct PostEffectResourceTransition {
 			PostEffectResourceSlot slot = PostEffectResourceSlot::Ping;
 			D3D12_RESOURCE_STATES beforeState = D3D12_RESOURCE_STATE_COMMON;
@@ -71,12 +73,14 @@ namespace MagEngine {
 			SequenceMismatch,
 		};
 
+		/// @brief 計画した状態遷移と実際の記録の差、および検出した理由。
 		struct PostEffectTransitionMismatch {
 			PostEffectTransitionMismatchReason reason = PostEffectTransitionMismatchReason::MissingRecordedTransition;
 			PostEffectResourceTransition expected{};
 			PostEffectResourceTransition actual{};
 		};
 
+		/// @brief ポストエフェクトの遷移計画と実行記録を比較した結果。
 		struct PostEffectTransitionComparisonResult {
 			bool isMatch = true;
 			size_t plannedCount = 0;

@@ -26,6 +26,7 @@
 ///=============================================================================
 ///                        namespace MagEngine
 namespace MagEngine {
+	/// @brief 線描画の入力レイアウトに対応する頂点データ。
 	struct LineVertex {
 		MagMath::Vector3 position;
 		MagMath::Vector4 color;
@@ -35,6 +36,7 @@ namespace MagEngine {
 
 	class Camera;
 	class LineSetup;
+	/// @brief 同一バッチの線分を頂点へ展開し、描画用バッファを管理する。
 	class Line {
 		///--------------------------------------------------------------
 		///							メンバ関数
@@ -120,9 +122,7 @@ namespace MagEngine {
 		}
 
 		/**----------------------------------------------------------------------------
-		 * \brief  SetModel モデルの設定
-		 * \param  model モデル
-		 * \note
+		 * \brief  線のローカル座標に適用する軸ごとの拡縮を設定する。
 		 */
 		void SetScale(const MagMath::Vector3 &scale) {
 			transform_.scale = scale;
@@ -137,9 +137,8 @@ namespace MagEngine {
 		}
 
 		/**----------------------------------------------------------------------------
-		 * \brief  SetRotate 回転の設定
-		 * \param  rotate 回転
-		 * \note
+		 * \brief  線のローカル座標に適用する回転を設定する。
+		 * \param  rotate 各軸の回転（ラジアン）
 		 */
 		void SetRotation(const MagMath::Vector3 &rotate) {
 			transform_.rotate = rotate;
@@ -154,9 +153,7 @@ namespace MagEngine {
 		}
 
 		/**----------------------------------------------------------------------------
-		 * \brief  SetTranslate 移動の設定
-		 * \param  translate 移動
-		 * \note
+		 * \brief  線のローカル座標に適用する平行移動を設定する。
 		 */
 		void SetPosition(const MagMath::Vector3 &translate) {
 			transform_.translate = translate;

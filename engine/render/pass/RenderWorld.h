@@ -21,31 +21,37 @@ namespace MagEngine {
 	class TrailEffect;
 	class TextRenderer;
 
+	/// @brief 不透明描画へ渡すモデルの非所有参照。登録先の描画終了まで有効にする。
 	struct OpaqueRenderItem {
 		Object3d *object = nullptr;
 		bool visible = true;
 	};
 
+	/// @brief 背景描画へ渡すSkyboxの非所有参照。登録先の描画終了まで有効にする。
 	struct SkyboxRenderItem {
 		Skybox *skybox = nullptr;
 		bool visible = true;
 	};
 
+	/// @brief 粒子描画へ渡す非所有参照。登録先の描画終了まで有効にする。
 	struct ParticleRenderItem {
 		Particle *particle = nullptr;
 		bool visible = true;
 	};
 
+	/// @brief 雲描画へ渡す非所有参照。登録先の描画終了まで有効にする。
 	struct CloudRenderItem {
 		Cloud *cloud = nullptr;
 		bool visible = true;
 	};
 
+	/// @brief 軌跡描画へ渡す非所有参照。登録先の描画終了まで有効にする。
 	struct TrailRenderItem {
 		TrailEffect *trail = nullptr;
 		bool visible = true;
 	};
 
+	/// @brief 画像の非所有参照と描画モード、フレーム内の登録順を保持する。
 	struct SpriteRenderItem {
 		Sprite *sprite = nullptr;
 		uint32_t submissionOrder = 0;
@@ -53,14 +59,17 @@ namespace MagEngine {
 		SpriteRenderMode renderMode = SpriteRenderMode::Ui;
 	};
 
+	/// @brief 線マネージャーの非所有参照と描画モード、フレーム内の登録順を保持する。
 	struct LineRenderItem {
 		LineManager *lineManager = nullptr;
 		uint32_t submissionOrder = 0;
 		bool visible = true;
 		LineRenderMode renderMode = LineRenderMode::World;
 	};
+	/// @brief テキスト描画へ渡す非所有参照。登録先の描画終了まで有効にする。
 	struct TextRenderItem { TextRenderer *renderer = nullptr; bool visible = true; };
 
+	/// @brief 描画対象をフレーム単位で集約する。各項目のポインターは非所有で、描画が終わるまで有効であること。
 	class RenderWorld {
 	public:
 		/// @brief 前フレームの非所有参照を消し、確保済み容量は再利用する
@@ -80,6 +89,7 @@ namespace MagEngine {
 
 		/// @brief Line描画対象を登録
 		void AddLine(const LineRenderItem &item);
+		/// @brief テキスト描画を登録する。nullptrは無視し、参照先は描画終了まで有効にする。
 		void AddText(TextRenderer *renderer);
 
 		/// @brief フレームで使用するCloudを登録

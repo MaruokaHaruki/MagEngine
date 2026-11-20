@@ -149,6 +149,7 @@ namespace MagEngine {
 		//========================================
 		// ロード済みフォントのマップ
 		std::unordered_map<std::string, ImFont *> loadedFonts_;
+		/// @brief DPI変更時にフォントを作り直すためのパスと基準サイズを保持する。
 		struct FontSource { std::string path; float size; };
 		std::unordered_map<std::string, FontSource> fontSources_;
 		float dpiScale_ = 1;

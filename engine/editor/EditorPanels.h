@@ -10,6 +10,7 @@
 struct ImDrawList;
 namespace MagEngine {
 	class EditorUiSystem;
+	/// @brief 制作画面からホストへ操作を依頼するためのコールバック群。
 	struct EditorPanelActions {
 		std::function<void()> save, load, importBlender, play, stop;
 		/// @brief 別の保存先を選ぶ。ファイル選択はフレーム境界で行う。

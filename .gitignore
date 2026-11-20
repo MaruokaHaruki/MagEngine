@@ -80,6 +80,7 @@ desktop.ini
 
 # Temporary files
 *.tmp
+*.json.*.tmp.*.recovery/
 *.temp
 *~
 ~$*

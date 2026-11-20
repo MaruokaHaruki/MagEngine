@@ -61,6 +61,7 @@ namespace MagEngine {
 		//========================================
 		// 再生データを表す構造体
 		struct Voice {
+			/// @brief XAudio2のボイスをDestroyVoiceで解放する。unique_ptrの削除処理に使用する。
 			struct DestroySourceVoice {
 				void operator()(IXAudio2SourceVoice *voice) const noexcept { voice->DestroyVoice(); }
 			};

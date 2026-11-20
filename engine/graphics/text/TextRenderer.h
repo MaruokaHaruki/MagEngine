@@ -70,6 +70,7 @@ namespace MagEngine {
 		uint32_t GetBufferCapacity() const { return glyphCapacity_; }
 
 	private:
+		/// @brief 共通のテキスト頂点バッファから同じ色で描画するインデックス範囲。
 		struct DrawRange { uint32_t indexOffset = 0; uint32_t indexCount = 0; MagMath::Vector4 color{}; };
 		bool LoadMetrics(const std::string &metricsPath, std::string &errorMessage);
 		bool DecodeUtf8(const std::string &text);

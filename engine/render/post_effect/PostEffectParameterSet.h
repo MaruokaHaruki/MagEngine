@@ -14,6 +14,7 @@
 ///=============================================================================
 ///                        namespace MagEngine
 namespace MagEngine {
+	/// @brief 各ポストエフェクトのテクスチャと定数バッファのルートパラメーター番号。
 	struct PostEffectBindingLayout {
 		static constexpr uint32_t kInvalidRootParameter = UINT32_MAX;
 
@@ -38,11 +39,13 @@ namespace MagEngine {
 		DuplicateRootParameter,
 	};
 
+	/// @brief ポストエフェクトのバインド検査結果と失敗区分。
 	struct PostEffectParameterValidationResult {
 		bool isValid = true;
 		PostEffectParameterValidationError error = PostEffectParameterValidationError::None;
 	};
 
+	/// @brief ポストエフェクトのパラメーターを束ね、描画前にバインドを検査する。
 	class PostEffectParameterSet {
 	public:
 		explicit PostEffectParameterSet(PostEffectBindingLayout layout)

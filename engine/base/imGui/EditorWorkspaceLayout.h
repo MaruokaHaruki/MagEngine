@@ -13,6 +13,7 @@ namespace MagEngine {
 	ImVec4 EditorCategoryColor(EditorUiCategory category);
 	const char *EditorPresetName(EditorLayoutPreset preset);
 	bool EditorPresetOpens(EditorLayoutPreset preset, const EditorUiPanelDesc &panel);
+	/// @brief パネルの既定レイアウトをImGuiのドック領域へ反映する。
 	class EditorWorkspaceLayout {
 	public:
 		/// @brief UIフレーム開始直後、パネルのBeginより先にだけ呼ぶ

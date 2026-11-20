@@ -12,6 +12,7 @@
 namespace MagEngine {
 	class DirectXCore;
 
+	/// @brief 借用したD3D12デバイスとシェーダーコンパイラーで、指定の描画パイプラインを生成する。
 	class PipelineBuilder {
 	public:
 		PipelineBuilder(ID3D12Device &device, DirectXCore &shaderCompiler);

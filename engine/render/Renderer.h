@@ -48,6 +48,7 @@ namespace MagEngine {
 		PostProcess,
 	};
 
+	/// @brief レンダラーが所有するパスと、その実行位置および論理リソースの使用条件。
 	struct RenderPassEntry {
 		RenderPassId id;
 		RenderPhase phase;
@@ -60,6 +61,7 @@ namespace MagEngine {
 	std::string_view ToString(RenderPassId passId);
 	std::string_view ToString(RenderPhase phase);
 
+	/// @brief 描画フェーズごとのパス実行とフレーム内のリソース遷移を管理する。
 	class Renderer {
 	public:
 		void Initialize(SkyboxSetup &skyboxSetup, Object3dSetup &object3dSetup, CloudSetup &cloudSetup, TrailEffectSetup &trailEffectSetup, SpriteSetup &spriteSetup, ParticleSetup &particleSetup, LineManager &lineManager, DirectXCore &dxCore, PostEffectManager &postEffectManager, TextureManager &textureManager);

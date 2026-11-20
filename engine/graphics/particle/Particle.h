@@ -50,6 +50,7 @@ namespace MagEngine {
 		MagMath::Vector3 endRotation;	  // 終了回転
 	};
 
+	/// @brief Particleの頂点シェーダーが参照するインスタンスデータ。HLSLの行列と色の並びに合わせる。
 	struct ParticleForGPU {
 		MagMath::Matrix4x4 WVP;
 		MagMath::Matrix4x4 World;
@@ -83,6 +84,7 @@ namespace MagEngine {
 	class Object3dSetup;
 	class Camera;
 	class RenderWorld;
+	/// @brief 粒子グループとインスタンス描画用データを保持し、経過時間に応じて粒子を更新する。
 	class Particle {
 		///--------------------------------------------------------------
 		///							メンバ関数

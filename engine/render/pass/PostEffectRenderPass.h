@@ -11,6 +11,7 @@ namespace MagEngine {
 	class PostEffectManager;
 	class TextureManager;
 
+	/// @brief シーンの描画結果をポストエフェクトへ渡す。
 	class PostEffectRenderPass final : public IRenderPass {
 	public:
 		PostEffectRenderPass(DirectXCore &dxCore, PostEffectManager &postEffectManager, TextureManager &textureManager);

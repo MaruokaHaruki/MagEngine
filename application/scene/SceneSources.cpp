@@ -28,6 +28,7 @@ namespace MagEngine {
 	namespace {
 		namespace fs = std::filesystem;
 
+		/// @brief 同じシーンに対応する配置ファイルと専用C++ソース、そのクラス名をまとめる。
 		struct ScenePaths {
 			fs::path scene;
 			fs::path source;

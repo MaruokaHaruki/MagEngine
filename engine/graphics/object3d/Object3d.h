@@ -24,6 +24,7 @@
 ///=============================================================================
 ///                        namespace MagEngine
 namespace MagEngine {
+    /// @brief モデル描画のシェーダーへ渡すカメラ定数。ワールド座標の視点位置を格納する。
     struct CameraForGpu {
         MagMath::Vector3 worldPosition;
     };
@@ -31,6 +32,7 @@ namespace MagEngine {
     class Object3dSetup;
     class Camera;
     class RenderWorld;
+    /// @brief モデルを参照し、個々の配置の姿勢と描画用データを更新する。
     class Object3d {
         ///--------------------------------------------------------------
         ///							メンバ関数

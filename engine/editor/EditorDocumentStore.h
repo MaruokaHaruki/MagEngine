@@ -8,6 +8,7 @@
 #include <map>
 namespace MagEngine {
 	class EditorTypeRegistry;
+	/// @brief 保存先と資産を検証し、読み込み・保存時点の内容を外部更新の照合に使う。
 	class EditorDocumentStore {
 	public:
 		/// @brief rootは制作プロジェクトの絶対パス。資産はroot/resources基準
@@ -16,8 +17,9 @@ namespace MagEngine {
 		/// @param requiresSaveAs 変換元を保護するため別名保存が必要な場合に true を返す。成功時のみ更新する。
 		/// @param allowExternal ファイル選択で明示された外部のシーンを読取専用の変換元として許可する。
 		bool Load(const std::filesystem::path &path, EditorDocument &document, std::string &error, bool *requiresSaveAs = nullptr, bool allowExternal = false);
-		/// @brief 検証済み文書を一時ファイルから置換する。読込後の外部更新や旧形式の変換元は置換しない。
+		/// @brief 検証済み文書を一時ファイルから置換する。照合で外部更新を検出した場合は置換を拒否する。
 		/// @param replaceExisting 読み込んでいない既存ファイルの上書きが UI で明示承認された場合だけ true。
+		/// @note 最終照合後に競合した場合は、置換前の内容を退避して false を返す。旧形式の変換元は保存先にできない。
 		bool Save(const std::filesystem::path &path, const EditorDocument &document, std::string &error, bool replaceExisting = false);
 		/// @brief 制作ルート外の Blender ファイルも変換する。変換元は保存先にできない。
 		bool ImportBlender(const std::filesystem::path &path, EditorDocument &document, std::string &error);
@@ -25,8 +27,15 @@ namespace MagEngine {
 		/// @brief 削除直後のファイルを照合対象から外す。削除前に正規化したパスを渡す。
 		void ForgetArchivedFile(const std::filesystem::path &canonicalPath) { knownFiles_.erase(canonicalPath); }
 	private:
+		friend struct EditorDocumentStoreTests;
+
+		/// @brief 上書き保存を実行する。テストでは最終照合と置換の間に外部更新を再現できる。
+		bool SaveImpl(const std::filesystem::path &path, const EditorDocument &document, std::string &error,
+			bool replaceExisting, void (*beforeReplace)(const std::filesystem::path &));
+
 		std::filesystem::path root_;
 		const EditorTypeRegistry *registry_ = nullptr; // 非所有。Storeより長寿命の登録情報
+		/// @brief パスごとの照合元。変換元の場合は別名保存を要求する。
 		struct KnownFile {
 			std::string bytes; // 外部更新の確認に使う、最後に読込・保存した時点の内容。
 			bool requiresSaveAs = false;

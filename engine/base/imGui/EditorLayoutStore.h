@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 namespace MagEngine {
+	/// @brief 名前付きレイアウトとセッションで共有する、パネルの開閉状態と ImGui の保存値。
 	struct EditorLayoutSnapshot {
 		int version = 1;
 		std::string name;
@@ -19,6 +20,7 @@ namespace MagEngine {
 	/// @brief 保存文書と同梱版のINIを検証する。ImGuiを初期化せず利用可能
 	bool ValidateLayout(const EditorLayoutSnapshot &snapshot, std::string &error);
 	std::string EditorLayoutKey(std::string_view utf8);
+	/// @brief 制作シーンとは別のファイルに、利用者の画面レイアウトを保存する。
 	class EditorLayoutStore {
 	public:
 		/// @brief rootはUI状態専用の保存先。テストでは生成領域を注入する

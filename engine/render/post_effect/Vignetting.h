@@ -22,6 +22,7 @@
 ///                        namespace MagEngine
 namespace MagEngine {
 	class DirectXCore;
+	/// \brief 全画面描画で入力画像に周辺減光を適用する。
 	class Vignetting {
 
 		///--------------------------------------------------------------

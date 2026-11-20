@@ -15,6 +15,7 @@
 //---------------------------------------
 // テクスチャマネージャ
 #include "TextureManager.h"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -39,15 +40,15 @@ namespace MagEngine {
 			candidate.CreateVertexBuffer();
 			candidate.CreateMaterialBuffer();
 			auto &textures = modelSetup->GetTextureManager();
-			textures.LoadTexture(candidate.modelData_.material.textureFilePath);
-			candidate.textureIndex_ = textures.GetTextureIndex(candidate.modelData_.material.textureFilePath);
+			for(const auto &range : candidate.modelData_.meshRanges) {
+				textures.LoadTexture(range.material.textureFilePath);
+			}
 
 			modelData_ = std::move(candidate.modelData_);
 			vertexBuffer_ = std::move(candidate.vertexBuffer_);
 			materialBuffer_ = std::move(candidate.materialBuffer_);
 			vertexBufferView_ = candidate.vertexBufferView_;
 			materialData_ = candidate.materialData_;
-			textureIndex_ = candidate.textureIndex_;
 			modelSetup_ = modelSetup;
 		} catch(const std::exception &error) {
 			throw std::runtime_error("Model " + directorypath + "/" + filename + ": " + error.what());
@@ -74,19 +75,14 @@ namespace MagEngine {
 		// マテリアルバッファの設定
 		commandList->SetGraphicsRootConstantBufferView(0, materialBuffer_->GetGPUVirtualAddress());
 
-		// SRVのDescriptorTableの設定
-		commandList->SetGraphicsRootDescriptorTable(2, modelSetup_->GetTextureManager().GetSrvHandleGPU(modelData_.material.textureFilePath));
-
 		// 環境マップテクスチャの設定
 		if(modelSetup_->HasEnvironmentTexture()) {
 			commandList->SetGraphicsRootDescriptorTable(7, modelSetup_->GetTextureManager().GetSrvHandleGPU(modelSetup_->GetEnvironmentTexture()));
 		}
 
-		// 描画(DrawCall)
-		commandList->DrawInstanced(UINT(modelData_.vertices.size()), 1, 0, 0);
+		DrawMeshRanges(commandList.Get(), 1, static_cast<uint32_t>(modelData_.vertices.size()));
 	}
 
-	// TODO: この関数はどこで使われているのか？
 	///=============================================================================
 	///						インスタンシング描画
 	void Model::InstancingDraw(uint32_t instanceCount) {
@@ -99,27 +95,38 @@ namespace MagEngine {
 		commandList->IASetVertexBuffers(0, 1, &vertexBufferView_);
 		// マテリアルバッファの設定
 		commandList->SetGraphicsRootConstantBufferView(0, materialBuffer_->GetGPUVirtualAddress());
-		// SRVのDescriptorTableの設定
-		commandList->SetGraphicsRootDescriptorTable(2, modelSetup_->GetTextureManager().GetSrvHandleGPU(modelData_.material.textureFilePath));
-		// 描画(DrawCall)
-		commandList->DrawInstanced(6, instanceCount, 0, 0);
+		// 既存の四角形用経路は先頭2三角形を使用する。
+		DrawMeshRanges(commandList.Get(), instanceCount, (std::min)(6u, static_cast<uint32_t>(modelData_.vertices.size())));
 	}
 
 	///=============================================================================
 	///						テクスチャの変更
 	void Model::ChangeTexture(const std::string &textureFilePath) {
-		// 新しいテクスチャを読み込む
-		modelSetup_->GetTextureManager().LoadTexture(textureFilePath);
-
-		// 新しいテクスチャのインデックスを取得して設定
-		textureIndex_ = modelSetup_->GetTextureManager().GetTextureIndex(textureFilePath);
-
-		// マテリアルデータを更新
-		modelData_.material.textureFilePath = textureFilePath;
+		if(!modelSetup_) { throw std::runtime_error("Model is not initialized"); }
+		auto &textures = modelSetup_->GetTextureManager();
+		textures.LoadTexture(textureFilePath);
+		textureOverride_ = textures.GetSrvHandleGPU(textureFilePath);
 	}
 
 	///=============================================================================
 	///						ローカルメンバ関数
+	///--------------------------------------------------------------
+	///						 材質ごとの描画
+	void Model::DrawMeshRanges(ID3D12GraphicsCommandList *commandList, uint32_t instanceCount, uint32_t vertexCount) {
+		if(textureOverride_) {
+			commandList->SetGraphicsRootDescriptorTable(2, *textureOverride_);
+			commandList->DrawInstanced(vertexCount, instanceCount, 0, 0);
+			return;
+		}
+		auto &textures = modelSetup_->GetTextureManager();
+		for(const auto &range : modelData_.meshRanges) {
+			if(range.firstVertex >= vertexCount) { break; }
+			const auto count = (std::min)(range.vertexCount, vertexCount - range.firstVertex);
+			commandList->SetGraphicsRootDescriptorTable(2, textures.GetSrvHandleGPU(range.material.textureFilePath));
+			commandList->DrawInstanced(count, instanceCount, range.firstVertex, 0);
+		}
+	}
+
 	///--------------------------------------------------------------
 	///						 ファイル読み込み関数
 	/// NOTE:ディレクトリパスとファイルネームの設定を忘れずに
@@ -157,6 +164,7 @@ namespace MagEngine {
 			throw std::runtime_error("Model " + filePath + ": no complete meshes: " + importer.GetErrorString());
 		}
 		MagMath::ModelData modelData{};
+		bool hasDiffuseTexture = false;
 		//========================================
 		// シーンの階層構造を構築
 
@@ -171,6 +179,7 @@ namespace MagEngine {
 			if(!scene->mMaterials || mesh->mMaterialIndex >= scene->mNumMaterials || !scene->mMaterials[mesh->mMaterialIndex]) {
 				fail("invalid material index");
 			}
+			const auto firstVertex = static_cast<uint32_t>(modelData.vertices.size());
 			//---------------------------------------
 			// faseを解析
 			for(uint32_t faceIndex = 0; faceIndex < mesh->mNumFaces; ++faceIndex) {
@@ -205,19 +214,22 @@ namespace MagEngine {
 			}
 			//---------------------------------------
 			// マテリアルデータの解析
-			if(scene->mMaterials[mesh->mMaterialIndex]) {
-				aiMaterial *material = scene->mMaterials[mesh->mMaterialIndex];
-				//========================================
-				// マテリアルの取得
-				aiString texturePath;
-				if(material->GetTexture(aiTextureType_DIFFUSE, 0, &texturePath) == AI_SUCCESS) {
-					std::string textureFilePath = texturePath.C_Str();
-					modelData.material.textureFilePath = textureFilePath;
-				}
+			const aiMaterial *material = scene->mMaterials[mesh->mMaterialIndex];
+			aiString texturePath;
+			const bool hasTexture = material->GetTexture(aiTextureType_DIFFUSE, 0, &texturePath) == AI_SUCCESS && texturePath.length > 0;
+			hasDiffuseTexture |= hasTexture;
+			// diffuse 指定のない区間はモデル共通の色と照明をそのまま使う。
+			const std::string textureFilePath = hasTexture ? texturePath.C_Str() : "white1x1.dds";
+			const auto vertexCount = static_cast<uint32_t>(modelData.vertices.size()) - firstVertex;
+			auto &ranges = modelData.meshRanges;
+			if(!ranges.empty() && ranges.back().material.textureFilePath == textureFilePath) {
+				ranges.back().vertexCount += vertexCount;
+			} else {
+				ranges.push_back({firstVertex, vertexCount, {textureFilePath}});
 			}
 		}
 
-		if(modelData.vertices.empty() || modelData.material.textureFilePath.empty()) { fail("missing vertices or diffuse texture"); }
+		if(modelData.vertices.empty() || !hasDiffuseTexture) { fail("missing vertices or diffuse texture"); }
 		return modelData;
 	}
 

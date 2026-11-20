@@ -10,6 +10,7 @@
 namespace MagEngine {
 	class LineManager;
 
+	/// @brief 指定の描画モードに属する線を描画するパス。
 	class LineRenderPass final : public IRenderPass {
 	public:
 		explicit LineRenderPass(LineManager &lineManager, LineRenderMode renderMode);

@@ -10,6 +10,7 @@
 
 namespace MagEngine {
 	namespace {
+		/// @brief Windowsのファイル名の大文字・小文字を区別せず、専用シーンの登録キーを比較する。
 		struct ScenePathLess {
 			bool operator()(const std::filesystem::path &left, const std::filesystem::path &right) const {
 				return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_LESS_THAN;

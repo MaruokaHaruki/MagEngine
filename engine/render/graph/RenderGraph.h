@@ -52,18 +52,21 @@ namespace MagEngine {
 		BeforePresent,
 	};
 
+	/// @brief パスが論理リソースを読み書きする条件と、そのとき要求する状態。
 	struct RenderPassResourceUsage {
 		RenderResourceId resource;
 		RenderResourceAccess access;
 		RenderResourceState requiredState = RenderResourceState::Unknown;
 	};
 
+	/// @brief 共有リソースを介した描画パス間の先行・後続関係。
 	struct RenderPassDependency {
 		RenderPassId before;
 		RenderPassId after;
 		RenderResourceId resource;
 	};
 
+	/// @brief 実行したリソース遷移の前後状態とフレーム内の記録順。
 	struct RenderResourceBarrierRecord {
 		RenderResourceId resource;
 		RenderResourceState beforeState = RenderResourceState::Unknown;
@@ -72,11 +75,13 @@ namespace MagEngine {
 		uint32_t sequence = 0;
 	};
 
+	/// @brief 論理リソースと対応する状態の組。
 	struct RenderResourceStateRecord {
 		RenderResourceId resource;
 		RenderResourceState state = RenderResourceState::Unknown;
 	};
 
+	/// @brief 必要なリソース遷移と、適用可能なパス間の境界を表す計画。
 	struct RenderResourceTransitionPlan {
 		RenderResourceId resource;
 		RenderResourceState beforeState = RenderResourceState::Unknown;
@@ -95,12 +100,14 @@ namespace MagEngine {
 		Boundary,
 	};
 
+	/// @brief 計画と手動バリア記録で一致しなかった遷移と、その差の種類。
 	struct RenderTransitionMismatch {
 		RenderTransitionMismatchType type = RenderTransitionMismatchType::Resource;
 		RenderResourceTransitionPlan expected;
 		RenderResourceBarrierRecord actual;
 	};
 
+	/// @brief 遷移計画に対する手動バリアの不足、余分な記録、不一致を保持する。
 	struct RenderTransitionPlanComparisonResult {
 		bool isMatch = true;
 		std::vector<RenderResourceTransitionPlan> missingManualBarriers;
@@ -126,6 +133,7 @@ namespace MagEngine {
 		WriteConflict,
 	};
 
+	/// @brief 描画依存とリソース状態を検証し、発見した問題を蓄積する。
 	struct RenderGraphValidationResult {
 		bool isValid = true;
 		std::vector<RenderGraphValidationError> errors;
@@ -146,6 +154,7 @@ namespace MagEngine {
 	std::string_view ToString(RenderGraphValidationError error);
 	std::string_view ToString(RenderTransitionMismatchType type);
 
+	/// @brief 論理リソースからパスの依存と遷移計画を構築する。GPUリソースの所有権は持たない。
 	class RenderGraph {
 	public:
 		/// @brief Graph外で初期化済みのリソースを登録

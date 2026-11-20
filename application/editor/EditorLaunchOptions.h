@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 namespace MagEngine {
+	/// @brief 通常起動と編集用起動で使用するルートとシーンを保持する。既定値は解決処理で補う。
 	struct EditorLaunchOptions {
 		bool editor = false;
 		std::filesystem::path projectRoot;

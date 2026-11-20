@@ -1,0 +1,541 @@
+{
+  "nodes": [
+    {
+      "id": "title",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 1660,
+      "height": 210,
+      "text": "# MagEngine｜クラス設計と問題点\n**対象：コミット `8579b3d`（2026-11-16）**　左から起動、制作・実行、描画へ。下段は関連クラスにつないだ調査項目。\n- **所有**：寿命を管理　**借用**：所有せず参照　**呼出／データ**：処理・値の流れ\n- 赤いカードは対象コミット時点の課題。現在の着手順は [制作目標](Production_Goal.md)、その後の実装は [実装済み改修の記録](archive/Implemented_Changes.md) を参照。",
+      "color": "6"
+    },
+    {
+      "id": "boot",
+      "type": "group",
+      "x": 0,
+      "y": 280,
+      "width": 440,
+      "height": 1350,
+      "label": "起動・共通サービス",
+      "color": "6"
+    },
+    {
+      "id": "scene",
+      "type": "group",
+      "x": 500,
+      "y": 280,
+      "width": 1060,
+      "height": 1350,
+      "label": "編集・シーン実行・保存",
+      "color": "4"
+    },
+    {
+      "id": "render",
+      "type": "group",
+      "x": 1630,
+      "y": 280,
+      "width": 855,
+      "height": 1350,
+      "label": "描画・DirectX 12",
+      "color": "5"
+    },
+    {
+      "id": "audit",
+      "type": "group",
+      "x": 0,
+      "y": 1740,
+      "width": 2485,
+      "height": 540,
+      "label": "問題点と確認項目",
+      "color": "1"
+    },
+    {
+      "id": "main",
+      "type": "text",
+      "x": 35,
+      "y": 340,
+      "width": 360,
+      "height": 115,
+      "text": "### WinMain\n引数・制作ルートを解決し `EngineApp::Run()` を起動。"
+    },
+    {
+      "id": "app",
+      "type": "text",
+      "x": 35,
+      "y": 520,
+      "width": 360,
+      "height": 130,
+      "text": "### EngineApp\n`MagFramework` を継承。`EditorHost` を所有し、シーンファクトリーを設定。"
+    },
+    {
+      "id": "framework",
+      "type": "text",
+      "x": 35,
+      "y": 735,
+      "width": 360,
+      "height": 170,
+      "text": "### MagFramework\nウィンドウ、入力、カメラ、GPU、描画のフレームを統括。派生アプリの更新・描画登録を呼ぶ。\n`engine/base/framework/`"
+    },
+    {
+      "id": "context",
+      "type": "text",
+      "x": 35,
+      "y": 985,
+      "width": 360,
+      "height": 125,
+      "text": "### EngineContext\nFramework 管理下のサービスをアプリに渡す、非所有参照の束。"
+    },
+    {
+      "id": "ui",
+      "type": "text",
+      "x": 35,
+      "y": 1185,
+      "width": 360,
+      "height": 143,
+      "text": "### EditorUiSystem\nDebug のドック・パネル・Viewport を管理。編集 UI を登録して使う。"
+    },
+    {
+      "id": "camera",
+      "type": "text",
+      "x": 35,
+      "y": 1400,
+      "width": 360,
+      "height": 145,
+      "text": "### CameraManager → Camera\n通常・デバッグ用カメラを管理。編集ビューのカメラは Host が所有し、Manager が借用。"
+    },
+    {
+      "id": "host",
+      "type": "text",
+      "x": 550,
+      "y": 340,
+      "width": 455,
+      "height": 167,
+      "text": "### EditorHost\n制作状態・Play セッション・保存・描画実体を仲介。Open／Save／Play／Stop をフレーム境界で処理。\n`application/editor/EditorHost.*`"
+    },
+    {
+      "id": "panels",
+      "type": "text",
+      "x": 1050,
+      "y": 340,
+      "width": 465,
+      "height": 130,
+      "text": "### EditorPanels\n選択、Inspector、ギズモ、判定表示。操作要求を Host に送り、適用済みスナップショットを参照。"
+    },
+    {
+      "id": "doc",
+      "type": "text",
+      "x": 550,
+      "y": 585,
+      "width": 455,
+      "height": 155,
+      "text": "### EditorDocument ＋ EditorHistory\nID、Transform、タグ、描画型、物理設定、カメラ姿勢を値で保持。Host が編集中・保存時・適用済みの文書を持つ。"
+    },
+    {
+      "id": "store",
+      "type": "text",
+      "x": 1050,
+      "y": 575,
+      "width": 465,
+      "height": 156,
+      "text": "### EditorDocumentStore\nネイティブ JSON v1/v2 と旧配置の読込、検証、置換保存。旧形式・外部読込元は別名保存。"
+    },
+    {
+      "id": "sources",
+      "type": "text",
+      "x": 1050,
+      "y": 810,
+      "width": 465,
+      "height": 150,
+      "text": "### SceneSources／シーン登録表\n編集時は JSON パスから専用ソースを生成・退避。ビルドされたクラスは `RegisterScene` で登録。"
+    },
+    {
+      "id": "session",
+      "type": "text",
+      "x": 550,
+      "y": 820,
+      "width": 455,
+      "height": 140,
+      "text": "### EditorPlaySession\n配置を複製して実行用文書を所有。明示的な編集だけを反映候補として管理。"
+    },
+    {
+      "id": "sceneclass",
+      "type": "text",
+      "x": 1050,
+      "y": 1040,
+      "width": 465,
+      "height": 139,
+      "text": "### Scene ← シーン別 C++ クラス\nHost が再生ごとに生成。`OnEnter` は一度、`OnUpdate` は物理・コンポーネント更新より前。"
+    },
+    {
+      "id": "world",
+      "type": "text",
+      "x": 550,
+      "y": 1050,
+      "width": 455,
+      "height": 184,
+      "text": "### World → Component\n実行用 `EditorDocument` を借用。ID／タグで参照し、物理・生成／破棄を更新境界で反映。Component は World が所有。\n`engine/scene/World.*`"
+    },
+    {
+      "id": "renderable",
+      "type": "text",
+      "x": 550,
+      "y": 1380,
+      "width": 965,
+      "height": 135,
+      "text": "### EditorTypeRegistry → EditorRenderable\n型 ID から描画実体を作る。Host が `Object3dEditorInstance`・`SpriteEditorInstance`・`CloudEditorInstance` を所有し、姿勢とカメラで更新して登録する。"
+    },
+    {
+      "id": "rw",
+      "type": "text",
+      "x": 1675,
+      "y": 340,
+      "width": 350,
+      "height": 137,
+      "text": "### RenderWorld\nFramework が持つフレーム内の描画項目の集約先。Scene／World の配置データとは別の役割。"
+    },
+    {
+      "id": "renderer",
+      "type": "text",
+      "x": 2080,
+      "y": 340,
+      "width": 355,
+      "height": 145,
+      "text": "### Renderer\nFramework が所有。フェーズごとに RenderPass を選び、`ExecutePhase` で実行。"
+    },
+    {
+      "id": "graph",
+      "type": "text",
+      "x": 2080,
+      "y": 585,
+      "width": 355,
+      "height": 156,
+      "text": "### RenderGraph\nRenderer 内で Pass の資源依存を組み立て、状態・遷移を検証。実描画は Pass が担当。"
+    },
+    {
+      "id": "passes",
+      "type": "text",
+      "x": 1675,
+      "y": 830,
+      "width": 760,
+      "height": 153,
+      "text": "### IRenderPass → 各描画 Pass\n不透明・Sprite・Cloud・ポストエフェクトなど。`RenderWorld` から描画対象を受け、`RenderContext` 経由で GPU コマンドを記録。"
+    },
+    {
+      "id": "dx",
+      "type": "text",
+      "x": 1675,
+      "y": 1090,
+      "width": 760,
+      "height": 146,
+      "text": "### DirectXCore → FrameContext\nDX12 のデバイス・キュー・フレーム資源／Fence・SwapChain の処理を管理。描画を送信し Present する。"
+    },
+    {
+      "id": "resources",
+      "type": "text",
+      "x": 1675,
+      "y": 1370,
+      "width": 760,
+      "height": 140,
+      "text": "### ModelManager／TextureManager・各 Setup\nモデル・テクスチャの読込と共有、描画用 GPU 資源・設定を提供。型ごとの描画実体と Pass が使用。"
+    },
+    {
+      "id": "p1",
+      "type": "text",
+      "x": 35,
+      "y": 1810,
+      "width": 545,
+      "height": 285,
+      "text": "### P1｜World が編集データを直接更新\nWorld が `EditorDocument` を借用し、Host が適用済み文書と描画実体を同期する。実行時データと編集形式の変更が連動しやすい。\n**確認**：保存の形式変更なしで実行更新を変更できるか。姿勢だけの高速経路は既にある。",
+      "color": "1"
+    },
+    {
+      "id": "p2",
+      "type": "text",
+      "x": 630,
+      "y": 1810,
+      "width": 545,
+      "height": 285,
+      "text": "### P1｜親付き Sprite の物理座標\n描画・選択は親を含む行列を使う。手動コライダーと移動軸の固定はレコードの座標を基準にする。\n**再現**：親を 90° 回し、子の描画位置と判定箱、Play 中の移動軸を比較。",
+      "color": "1"
+    },
+    {
+      "id": "p3",
+      "type": "text",
+      "x": 1225,
+      "y": 1810,
+      "width": 545,
+      "height": 285,
+      "text": "### P1｜制作フローの回帰を残す\n開く→別名保存→再起動→専用 C++→Play→削除・復元をまとめて確認する。既存の CPU 検証と画面操作を分けて記録。\n**簡素化候補**：旧 `LevelDataLoader` と `SetRuntimeUpdate` は利用先を確認してから判断。",
+      "color": "1"
+    },
+    {
+      "id": "p4",
+      "type": "text",
+      "x": 1820,
+      "y": 1810,
+      "width": 610,
+      "height": 285,
+      "text": "### P2｜動体と GPU 資源を測る\n重力の順序依存は下側の支持物から解決する。動体候補の走査は密集時に増え、汎用剛体ソルバーの契約はない。\n**確認**：代表シーンで CPU フレーム時間と GPU アップロード資源の寿命を測る。ME-10／11。",
+      "color": "1"
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge0",
+      "fromNode": "main",
+      "fromSide": "bottom",
+      "toNode": "app",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "起動"
+    },
+    {
+      "id": "edge1",
+      "fromNode": "app",
+      "fromSide": "bottom",
+      "toNode": "framework",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "継承"
+    },
+    {
+      "id": "edge2",
+      "fromNode": "framework",
+      "fromSide": "bottom",
+      "toNode": "context",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "所有"
+    },
+    {
+      "id": "edge3",
+      "fromNode": "context",
+      "fromSide": "right",
+      "toNode": "host",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "借用"
+    },
+    {
+      "id": "edge4",
+      "fromNode": "framework",
+      "fromSide": "left",
+      "toNode": "ui",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "所有"
+    },
+    {
+      "id": "edge5",
+      "fromNode": "framework",
+      "fromSide": "left",
+      "toNode": "camera",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "所有"
+    },
+    {
+      "id": "edge6",
+      "fromNode": "app",
+      "fromSide": "right",
+      "toNode": "host",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "所有"
+    },
+    {
+      "id": "edge7",
+      "fromNode": "host",
+      "fromSide": "right",
+      "toNode": "panels",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "所有／操作"
+    },
+    {
+      "id": "edge8",
+      "fromNode": "ui",
+      "fromSide": "right",
+      "toNode": "panels",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "UI 登録"
+    },
+    {
+      "id": "edge9",
+      "fromNode": "host",
+      "fromSide": "bottom",
+      "toNode": "doc",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "所有"
+    },
+    {
+      "id": "edge10",
+      "fromNode": "doc",
+      "fromSide": "right",
+      "toNode": "store",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "保存／読込"
+    },
+    {
+      "id": "edge11",
+      "fromNode": "doc",
+      "fromSide": "bottom",
+      "toNode": "session",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "再生用コピー"
+    },
+    {
+      "id": "edge12",
+      "fromNode": "session",
+      "fromSide": "bottom",
+      "toNode": "world",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "実行文書を貸す"
+    },
+    {
+      "id": "edge13",
+      "fromNode": "store",
+      "fromSide": "bottom",
+      "toNode": "sources",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "配置パス"
+    },
+    {
+      "id": "edge14",
+      "fromNode": "sources",
+      "fromSide": "bottom",
+      "toNode": "sceneclass",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "ビルド後に生成を解決"
+    },
+    {
+      "id": "edge15",
+      "fromNode": "sceneclass",
+      "fromSide": "left",
+      "toNode": "world",
+      "toSide": "right",
+      "toEnd": "arrow",
+      "label": "OnUpdate(World&)"
+    },
+    {
+      "id": "edge16",
+      "fromNode": "world",
+      "fromSide": "bottom",
+      "toNode": "renderable",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "実行姿勢 → Host が適用"
+    },
+    {
+      "id": "edge17",
+      "fromNode": "camera",
+      "fromSide": "right",
+      "toNode": "renderable",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "描画カメラ"
+    },
+    {
+      "id": "edge18",
+      "fromNode": "renderable",
+      "fromSide": "right",
+      "toNode": "rw",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "フレーム登録"
+    },
+    {
+      "id": "edge19",
+      "fromNode": "rw",
+      "fromSide": "right",
+      "toNode": "renderer",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "描画一覧"
+    },
+    {
+      "id": "edge20",
+      "fromNode": "renderer",
+      "fromSide": "bottom",
+      "toNode": "graph",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "依存検証"
+    },
+    {
+      "id": "edge21",
+      "fromNode": "renderer",
+      "fromSide": "right",
+      "toNode": "passes",
+      "toSide": "right",
+      "toEnd": "arrow",
+      "label": "フェーズ実行"
+    },
+    {
+      "id": "edge22",
+      "fromNode": "passes",
+      "fromSide": "bottom",
+      "toNode": "dx",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "コマンド記録・送信"
+    },
+    {
+      "id": "edge23",
+      "fromNode": "resources",
+      "fromSide": "left",
+      "toNode": "passes",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "GPU 資源"
+    },
+    {
+      "id": "edge24",
+      "fromNode": "world",
+      "fromSide": "bottom",
+      "toNode": "p1",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "編集と実行の結合",
+      "color": "1"
+    },
+    {
+      "id": "edge25",
+      "fromNode": "renderable",
+      "fromSide": "bottom",
+      "toNode": "p2",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "親付き画像",
+      "color": "1"
+    },
+    {
+      "id": "edge26",
+      "fromNode": "sources",
+      "fromSide": "right",
+      "toNode": "p3",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "UI／再ビルド",
+      "color": "1"
+    },
+    {
+      "id": "edge27",
+      "fromNode": "dx",
+      "fromSide": "bottom",
+      "toNode": "p4",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "計測対象",
+      "color": "1"
+    }
+  ]
+}

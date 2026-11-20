@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "nextId": 2,
+  "camera": {
+    "position": [0, 1.5, -8],
+    "rotation": [0.15, 0, 0],
+    "scale": [1, 1, 1]
+  },
+  "objects": [
+    {
+      "id": 1,
+      "name": "Production Preview",
+      "type": "object3d",
+      "model": "model/Bullet.obj",
+      "settings": {},
+      "tags": ["ProductionPreview"],
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [2, 2, 2]
+      },
+      "visible": true
+    }
+  ]
+}

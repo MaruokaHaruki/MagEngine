@@ -9,6 +9,7 @@
 #include <d3d12.h>
 
 namespace MagEngine {
+	/// @brief バリアの適用先を抽象化し、GPUコマンドを発行せずに遷移を検証できるようにする。
 	class IResourceBarrierSink {
 	public:
 		virtual ~IResourceBarrierSink() = default;
@@ -22,11 +23,13 @@ namespace MagEngine {
 		ConflictingBarrierPoint,
 	};
 
+	/// @brief 遷移記録の検証結果と失敗区分。
 	struct RenderBarrierRecorderResult {
 		bool isValid = true;
 		RenderBarrierRecorderError error = RenderBarrierRecorderError::None;
 	};
 
+	/// @brief D3D12の状態遷移を発行し、Graphの検証に使う記録を残す。
 	class RenderBarrierRecorder {
 	public:
 		explicit RenderBarrierRecorder(RenderGraph &renderGraph);

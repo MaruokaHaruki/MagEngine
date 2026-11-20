@@ -24,6 +24,7 @@ namespace MagEngine {
 ///						ラインマネージャ
 	class LineManager {
 	public:
+		/// @brief 線描画の登録数、実行回数、頂点数を検証するために集計する。
 		struct Diagnostics {
 			bool hudUpdateCalled = false;
 			bool lockOnHudUpdateCalled = false;

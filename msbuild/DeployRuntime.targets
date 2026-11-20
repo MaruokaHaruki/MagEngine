@@ -2,11 +2,33 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!-- NOTE: MagEngineの実行フォルダへ作品資産と実行時DLLを配置する。 -->
   <Target Name="DeployRuntime" AfterTargets="Build">
+    <PropertyGroup>
+      <RuntimeAssetManifest>$(OutDir).magengine-runtime-assets</RuntimeAssetManifest>
+    </PropertyGroup>
     <ItemGroup>
-      <RuntimeAsset Include="$(ProjectDir)resources\**\*" />
+      <RuntimeAsset Include="$(ProjectDir)resources\**\*"
+        Exclude="$(ProjectDir)resources\**\*.recovery\**\*;$(ProjectDir)resources\**\*.json.*.tmp" />
+      <RuntimeAssetPath Include="@(RuntimeAsset->'%(RecursiveDir)%(Filename)%(Extension)')" />
       <CompilerDll Include="$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxcompiler.dll;$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" />
     </ItemGroup>
+    <ReadLinesFromFile File="$(RuntimeAssetManifest)">
+      <Output TaskParameter="Lines" ItemName="PreviousRuntimeAssetPath" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <!-- 前回の配備で記録した相対パスのうち、今回の入力から消えたものを選ぶ。 -->
+      <StaleRuntimeAssetPath Include="@(PreviousRuntimeAssetPath)" Exclude="@(RuntimeAssetPath)" />
+      <StaleRuntimeAssetPath Remove="@(StaleRuntimeAssetPath)"
+        Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(StaleRuntimeAssetPath.Identity)', '(^[\\/]|:|(^|[\\/])\.\.?([\\/]|$))'))" />
+      <StaleRuntimeAsset Include="@(StaleRuntimeAssetPath->'$(OutDir)resources\%(Identity)')" />
+    </ItemGroup>
+    <MakeDir Directories="$(OutDir)" />
+    <!-- コピーが途中で失敗しても、導入を試みたパスを次回の配備で追跡できるようにする。 -->
+    <WriteLinesToFile File="$(RuntimeAssetManifest)" Lines="@(PreviousRuntimeAssetPath);@(RuntimeAssetPath)"
+      Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
     <Copy SourceFiles="@(RuntimeAsset)" DestinationFiles="@(RuntimeAsset->'$(OutDir)resources\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(CompilerDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Delete Files="@(StaleRuntimeAsset)" />
+    <WriteLinesToFile File="$(RuntimeAssetManifest)" Lines="@(RuntimeAssetPath)"
+      Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
   </Target>
 </Project>

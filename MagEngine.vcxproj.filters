@@ -33,9 +33,6 @@
     <Filter Include="engine\base\imGui">
       <UniqueIdentifier>{B90EEBA4-C232-5A2B-8E75-8561F365735D}</UniqueIdentifier>
     </Filter>
-    <Filter Include="engine\base\levelDataLoader">
-      <UniqueIdentifier>{1AD05128-C77C-5A09-B150-79C13A18048F}</UniqueIdentifier>
-    </Filter>
     <Filter Include="engine\base\time">
       <UniqueIdentifier>{35C30BD1-AB1A-5496-86D4-58A909C09A18}</UniqueIdentifier>
     </Filter>
@@ -193,12 +190,6 @@
     </ClCompile>
     <ClInclude Include="engine\base\imGui\ImguiSetup.h">
       <Filter>engine\base\imGui</Filter>
-    </ClInclude>
-    <ClCompile Include="engine\base\levelDataLoader\LevelDataLoader.cpp">
-      <Filter>engine\base\levelDataLoader</Filter>
-    </ClCompile>
-    <ClInclude Include="engine\base\levelDataLoader\LevelDataLoader.h">
-      <Filter>engine\base\levelDataLoader</Filter>
     </ClInclude>
     <ClInclude Include="engine\base\time\FrameTime.h">
       <Filter>engine\base\time</Filter>

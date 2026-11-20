@@ -13,6 +13,7 @@ namespace MagEngine {
 	enum class EditorUiCategory { Authoring, Engine, GameDebug, Tools };
 	enum class EditorPanelScope { Engine, Scene };
 	enum class EditorDockRegion { Left, Center, Right, Bottom };
+	/// @brief 安定IDと開閉状態、描画コールバックを保持するパネル登録情報。
 	struct EditorUiPanelDesc {
 		std::string id; // 翻訳や表示名変更で変えない保存用ID
 		std::string name;
@@ -23,6 +24,7 @@ namespace MagEngine {
 		bool isOpen = false;
 		std::function<void()> drawFunc; // 所有元が存続中のみ有効。解除は所有元の破棄より先
 	};
+	/// @brief 登録済みパネルをIDで管理し、Scene終了時にその描画コールバックを解除できるようにする。
 	class EditorPanelRegistry {
 	public:
 		/// @brief 空ID・重複・無効コールバックは拒否。別の表示名は同名でも登録できる

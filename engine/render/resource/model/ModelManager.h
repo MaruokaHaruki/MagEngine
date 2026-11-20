@@ -1,6 +1,6 @@
 /*********************************************************************
  * \file   ModelManager.h
- * \brief
+ * \brief  読込済みモデルの所有と共有
  *
  * \author Harukichimaru
  * \date   November 2024
@@ -20,6 +20,7 @@
 ///                        namespace MagEngine
 namespace MagEngine {
 	class TextureManager;
+	/// @brief モデルを資産パスで管理し、利用側に非所有参照を提供する。
 	class ModelManager {
 		///--------------------------------------------------------------
 		///						 シングルトン化

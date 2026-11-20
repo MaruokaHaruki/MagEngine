@@ -14,6 +14,7 @@
 #include <set>
 namespace MagEngine {
     struct EngineContext;
+    /// @brief 制作画面のパネル登録、描画、ドック配置の保存と復元を管理する。
     class EditorUiSystem {
     public:
         void Initialize();

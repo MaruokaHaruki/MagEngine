@@ -22,12 +22,14 @@ namespace MagEngine {
         explicit operator bool() const { return id != 0 && world != 0; }
     };
 
+    /// @brief 接触した相手と接触時刻。時刻は照会した移動区間に対する割合。
     struct ObjectContact {
         ObjectHandle other;
         ColliderMode mode;
         float fraction; // 移動 API が定義する経路上の接触位置 [0, 1]。
     };
 
+    /// @brief 移動の確定量と、経路中に見つかった接触を呼び出し側へ返す。
     struct ObjectMoveResult {
         MagMath::Vector3 applied{};
         std::vector<ObjectContact> contacts;
@@ -42,6 +44,7 @@ namespace MagEngine {
 
     class World;
 
+    /// @brief 実行中の配置オブジェクトに振る舞いを付ける。インスタンスは World が所有する。
     class Component {
     public:
         virtual ~Component() = default;
@@ -49,6 +52,7 @@ namespace MagEngine {
         virtual void OnUpdate(World &, ObjectHandle, float) {}
     };
 
+    /// @brief 実行文書を借用し、コンポーネントと生成・破棄の予約を再生セッション内で管理する。
     class World {
     public:
         /// @brief モデルのローカル中心と全幅を返す境界の取得関数。
@@ -76,14 +80,16 @@ namespace MagEngine {
         /// @brief ワールド軸の固定を適用し、移動経路の最初の固体接触まで進む。
         /// @details fraction は要求した移動量に対する割合。触れた状態からのトリガー接触は 0。
         ObjectMoveResult MoveAndCollide(ObjectHandle handle, MagMath::Vector3 displacement);
+        /// @brief 1 tick 内に要求する移動。物体ごとに1件を渡す。
         struct Motion {
             ObjectHandle object;
-            MagMath::Vector3 displacement;
+            MagMath::Vector3 displacement; ///< ワールド座標での予定変位。
         };
+        /// @brief 相対移動中の接触。first と second は配置 ID の昇順。
         struct MotionHit {
             ObjectHandle first, second;
             ColliderMode mode;
-            float fraction;
+            float fraction; ///< 共通の移動区間に対する接触時刻。0 は開始時、1 は終了時。
         };
         /// @brief 共通の開始姿勢と予定変位で接触を照会する。未指定の物体は静止し、姿勢は変更しない。
         /// @details 固体とトリガーを時刻、ID順で返す。停止や命中後の処理は呼出側で決める。
@@ -128,6 +134,7 @@ namespace MagEngine {
         void Update(float dt);
 
     private:
+        /// @brief 文書を書き換えるまで、生成用の配置値と生成後に実行する処理を保持する。
         struct SpawnRequest {
             EditorObjectRecord record;
             SpawnSetup setup;
@@ -139,6 +146,7 @@ namespace MagEngine {
         SpawnValidator spawnValidator_;
         void ValidateSpawn(const EditorObjectRecord &record) const;
         std::map<EditorObjectId, std::vector<std::unique_ptr<Component>>> components_;
+        /// @brief 配置ごとの落下速度と重力更新で生じた接触を保持する。
         struct GravityState {
             float velocity = 0;
             std::vector<ObjectContact> contacts;

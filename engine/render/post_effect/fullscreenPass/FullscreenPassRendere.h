@@ -22,6 +22,7 @@
 ///                        namespace MagEngine
 namespace MagEngine {
 	class DirectXCore;
+	/// \brief 入力テクスチャを全画面描画して出力先へ転送する。
 	class FullscreenPassRendere {
 
 		///--------------------------------------------------------------

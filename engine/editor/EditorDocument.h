@@ -27,6 +27,7 @@ namespace MagEngine {
 	};
 	nlohmann::json EncodeObjectPhysics(const ObjectPhysics &physics);
 	ObjectPhysics DecodeObjectPhysics(const nlohmann::json &value);
+	/// @brief 文書内の一つの配置を安定IDで識別し、型別設定を保持する。
 	struct EditorObjectRecord {
 		EditorObjectId id = 0;
 		std::string name = "Object";
@@ -40,6 +41,7 @@ namespace MagEngine {
 	};
 	/// @brief 保存・生成で共通のタグと物理設定を検証する。
 	bool ValidateObjectOptions(const EditorObjectRecord &object, std::string &error);
+	/// @brief シーンの配置、ID発行位置、カメラ姿勢を保存可能な値として保持する。
 	struct EditorDocument {
 		std::vector<EditorObjectRecord> objects;
 		EditorObjectId nextId = 1;

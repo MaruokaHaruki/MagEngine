@@ -563,6 +563,7 @@ namespace MagEngine {
 
 		// NOTE:既存の弾・エフェクト・シーン破棄は即時解放のため、DeferredReleaseQueue導入まではGPU参照中破棄を防ぐ。
 		WaitForFrameContext(frameContexts_[currentFrameContextIndex_]);
+		textureUploadBuffers_.clear();
 
 		currentFrameContextIndex_ = (currentFrameContextIndex_ + 1) % FramesInFlight;
 	}
@@ -593,6 +594,10 @@ namespace MagEngine {
 		hr_ = fence_->SetEventOnCompletion(fenceValue, fenceEvent_);
 		if (FAILED(hr_)) throw std::runtime_error(std::format("Fence::SetEventOnCompletion failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 		if (WaitForSingleObject(fenceEvent_, INFINITE) != WAIT_OBJECT_0) throw std::runtime_error("Frame fence wait failed");
+		const uint64_t completedAfterWait = fence_->GetCompletedValue();
+		if (completedAfterWait == UINT64_MAX || completedAfterWait < fenceValue) {
+			throw std::runtime_error("Frame fence did not complete after waiting");
+		}
 	}
 
 	///=============================================================================
@@ -875,26 +880,24 @@ if (FAILED(hr)) { throw std::runtime_error("CreateTextureResource failed: " + st
 
 	///=============================================================================
 	///						テクスチャデータの転送
-	// NOTE:以下の手順を行う
-	// 3.CPUで書き込む用にUploadHeapnnoResourceを作成
-	// 4.3に対してCPUでデータを書き込む
-	// 5.CommandListに3を2に転送するコマンドを積む
-	// NOTE:以下の文字は属性というもの。戻り値を破棄してはならないことを示す。
-	[[nodiscard]]
-	Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCore::UploadTextureData(Microsoft::WRL::ComPtr<ID3D12Resource> texture, const DirectX::ScratchImage &mipImages) {
+	void DirectXCore::UploadTextureData(ID3D12Resource &texture, const DirectX::ScratchImage &mipImages) {
 		//=======================================
 		// 中間リソースの作成
 		std::vector<D3D12_SUBRESOURCE_DATA> subresource;
 		const HRESULT hr = DirectX::PrepareUpload(device_.Get(), mipImages.GetImages(), mipImages.GetImageCount(), mipImages.GetMetadata(), subresource);
 		if (FAILED(hr) || subresource.empty()) { throw std::runtime_error("PrepareUpload failed: " + std::to_string(hr)); }
 		// Subresourceの数を元に、コピー元となるintermediateResourceに必要なサイズを計算する
-		uint64_t intermediateSize = GetRequiredIntermediateSize(texture.Get(), 0, UINT(subresource.size()));
+		const uint64_t intermediateSize = GetRequiredIntermediateSize(&texture, 0, UINT(subresource.size()));
 		// 計算したサイズでintermediateResourceを作る
-		Microsoft::WRL::ComPtr<ID3D12Resource> intermediateResource = CreateBufferResource(intermediateSize);
+		auto intermediateResource = CreateBufferResource(intermediateSize);
+		if (!intermediateResource) {
+			throw std::runtime_error("Texture upload buffer allocation failed");
+		}
 		//=======================================
-		// データ転送をコマンドに積む
-		// interにsubreのデータを書き込み、textureに転送する
-		if (!intermediateResource || UpdateSubresources(commandList_.Get(), texture.Get(), intermediateResource.Get(), 0, 0, UINT(subresource.size()), subresource.data()) == 0) {
+		// コマンドが参照を記録する前に、完了までの所有先を確保する。
+		textureUploadBuffers_.push_back(intermediateResource);
+		if (UpdateSubresources(commandList_.Get(), &texture, intermediateResource.Get(), 0, 0, UINT(subresource.size()), subresource.data()) == 0) {
+			textureUploadBuffers_.pop_back();
 			throw std::runtime_error("Texture upload could not be recorded");
 		}
 		//=======================================
@@ -902,12 +905,11 @@ if (FAILED(hr)) { throw std::runtime_error("CreateTextureResource failed: " + st
 		D3D12_RESOURCE_BARRIER barrier{};
 		barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 		barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-		barrier.Transition.pResource = texture.Get();
+		barrier.Transition.pResource = &texture;
 		barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
 		barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
 		barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_GENERIC_READ;
 		commandList_->ResourceBarrier(1, &barrier);
-		return intermediateResource;
 	}
 
 	///=============================================================================

@@ -39,6 +39,7 @@ struct DebugText {
 ///                        namespace MagEngine
 namespace MagEngine {
 
+	/// @brief フレーム中のデバッグ表示要求を集約し、テキスト描画へ渡す。
 	class DebugTextManager {
 	public:
 		// シングルトンインスタンスの取得

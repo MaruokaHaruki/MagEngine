@@ -9,6 +9,7 @@
 namespace MagEngine {
 	class TrailEffectSetup;
 
+	/// @brief 当該フレームに登録された軌跡を描画する。
 	class TrailRenderPass final : public IRenderPass {
 	public:
 		explicit TrailRenderPass(TrailEffectSetup &trailEffectSetup);

@@ -255,6 +255,7 @@ namespace MagEngine {
 	void RenderGraph::Build(const std::vector<RenderPassEntry> &passes) {
 		dependencies_.clear();
 
+		/// @brief 以降に現れる読み取りパスの依存元になる直近の書き込みパス。
 		struct LastWriter {
 			RenderResourceId resource;
 			RenderPassId pass;
@@ -341,6 +342,7 @@ namespace MagEngine {
 			}
 		}
 
+		/// @brief 以降に現れる読み取りパスの依存元になる直近の書き込みパス。
 		struct LastWriter {
 			RenderResourceId resource;
 			RenderPassId pass;
@@ -442,6 +444,7 @@ namespace MagEngine {
 	}
 
 	RenderGraphValidationResult RenderGraph::ValidateRecordedResourceStatesForTesting(const std::vector<RenderPassEntry> &passes) const {
+		/// @brief バリアとパスを共通の順序に並べ、同じ手順で状態を検証するための参照。
 		struct StateEvent {
 			enum class Kind : uint8_t {
 				Barrier,
@@ -569,6 +572,7 @@ namespace MagEngine {
 		});
 
 		std::vector<RenderResourceStateRecord> lastWriterStates;
+		/// @brief ソート済みパス順に追跡した、各リソースへの直近の書き込みパス。
 		struct LastWriterPass {
 			RenderResourceId resource;
 			RenderPassId pass;
@@ -864,6 +868,7 @@ namespace MagEngine {
 	}
 
 	void RenderGraph::ValidateResourceStates(const std::vector<RenderPassEntry> &passes) const {
+		/// @brief バリアとパスを共通の順序に並べ、同じ手順で状態を検証するための参照。
 		struct StateEvent {
 			enum class Kind : uint8_t {
 				Barrier,

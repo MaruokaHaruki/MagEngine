@@ -14,6 +14,7 @@ namespace MagEngine {
 		uint32_t width = 1280, height = 720;
 		bool operator==(const SurfaceSize &) const = default;
 	};
+	/// @brief ウィンドウが要求した寸法と GPU に適用済みの寸法を分け、最小化中の再確保を避ける。
 	class WindowSurfaceState {
 	public:
 		///--------------------------------------------------------------

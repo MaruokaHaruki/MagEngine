@@ -9,6 +9,7 @@
 namespace MagEngine {
 	class Object3dSetup;
 
+	/// @brief 当該フレームに登録された不透明モデルを描画する。
 	class OpaqueRenderPass final : public IRenderPass {
 	public:
 		explicit OpaqueRenderPass(Object3dSetup &object3dSetup);

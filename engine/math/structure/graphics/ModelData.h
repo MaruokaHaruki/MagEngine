@@ -2,6 +2,7 @@
 #include "MaterialData.h"
 #include "Matrix4x4.h"
 #include "VertexData.h"
+#include <cstdint>
 #include <vector>
 
 namespace MagMath {
@@ -14,10 +15,17 @@ namespace MagMath {
 		std::vector<Node> children; // 子ノード
 	};
 
+	/// @brief 一つの diffuse テクスチャで描画する連続頂点範囲
+	struct ModelMeshRange {
+		uint32_t firstVertex = 0; // モデルの共通頂点バッファ内の頂点番号
+		uint32_t vertexCount = 0;
+		MaterialData material;
+	};
+
 	/// @brief モデルデータ
 	struct ModelData {
 		std::vector<VertexData> vertices;
-		MaterialData material;
+		std::vector<ModelMeshRange> meshRanges; // 頂点バッファの順序で全頂点を重複なく覆う
 		Node rootNode; // ルートノード
 	};
 

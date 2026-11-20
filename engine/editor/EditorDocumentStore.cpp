@@ -72,7 +72,7 @@ namespace MagEngine {
 				object.transform = {LegacyVector(t, "scale", {1, 1, 1}), {rotation.x, -rotation.y, -rotation.z},
 					LegacyPosition(LegacyVector(t, "translation"))};
 			}
-			// 旧 LevelDataLoader の合成則で親の影響を焼き込み、平坦な配置文書へ変換する。
+			// 旧形式の合成則で親の影響を焼き込み、平坦な配置文書へ変換する。
 			auto &pose = object.transform;
 			pose.translate = parent.translate + MagMath::Vector3{
 				pose.translate.x * parent.scale.x, pose.translate.y * parent.scale.y, pose.translate.z * parent.scale.z};
@@ -183,6 +183,13 @@ namespace MagEngine {
 		} catch (const std::exception &e) { error = e.what(); return false; }
 	}
 	bool EditorDocumentStore::Save(const std::filesystem::path &path, const EditorDocument &document, std::string &error, bool replaceExisting) {
+		return SaveImpl(path, document, error, replaceExisting, nullptr);
+	}
+
+	///=============================================================================
+	/// 最終照合と置換前の内容の退避
+	bool EditorDocumentStore::SaveImpl(const std::filesystem::path &path, const EditorDocument &document,
+		std::string &error, bool replaceExisting, void (*beforeReplace)(const std::filesystem::path &)) {
 		std::filesystem::path temporary;
 		try {
 			if (!Within(root_, path)) { throw std::runtime_error("保存先は制作ルート内に指定してください"); }
@@ -220,10 +227,35 @@ namespace MagEngine {
 			const bool complete = bytes.size() <= MAXDWORD && WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) && written == bytes.size() && FlushFileBuffers(file);
 			const bool closed = CloseHandle(file) != 0;
 			if (!complete || !closed) { throw std::runtime_error("文書の書込に失敗しました"); }
-			// 置換前にも外部更新を確認する。排他編集を保証するファイルロックではない。
-			if (exists && Read(path) != expected) { throw std::runtime_error("保存中に外部更新されました"); }
-			const bool replaced = exists ? ReplaceFileW(path.c_str(), temporary.c_str(), nullptr, 0, nullptr, nullptr) != 0 : MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH) != 0;
-			if (!replaced) { throw std::runtime_error("保存先の置換に失敗しました: Windows error " + std::to_string(GetLastError())); }
+			if (exists) {
+				auto backupDirectory = temporary;
+				backupDirectory += L"." + std::to_wstring(GetTickCount64()) + L".recovery";
+				if (!std::filesystem::create_directory(backupDirectory)) {
+					throw std::runtime_error("保存前の退避先を確保できません");
+				}
+				const auto backup = backupDirectory / L"external.json";
+				const auto backupUtf8 = backup.u8string();
+				const std::string backupName(backupUtf8.begin(), backupUtf8.end());
+				try {
+					if (Read(path) != expected) { throw std::runtime_error("保存中に外部更新されました"); }
+					if (beforeReplace) { beforeReplace(path); }
+					// 実際に置換した内容を保持し、照合との間に入った外部更新を回収できるようにする。
+					if (!ReplaceFileW(path.c_str(), temporary.c_str(), backup.c_str(), 0, nullptr, nullptr)) {
+						throw std::runtime_error("保存先の置換に失敗しました: Windows error " + std::to_string(GetLastError()));
+					}
+					if (Read(backup) != expected) { throw std::runtime_error("保存中に外部更新されました"); }
+				} catch (const std::exception &failure) {
+					std::error_code cleanup;
+					// 空の退避先だけを削除する。外部版を戻す際の再競合を避け、復旧は利用者に委ねる。
+					if (std::filesystem::remove(backupDirectory, cleanup)) { throw; }
+					throw std::runtime_error(std::string(failure.what()) + "。編集内容を別名保存し、退避版を確認してください: " + backupName);
+				}
+				std::error_code cleanup;
+				std::filesystem::remove(backup, cleanup);
+				std::filesystem::remove(backupDirectory, cleanup);
+			} else if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH)) {
+				throw std::runtime_error("保存先の作成に失敗しました: Windows error " + std::to_string(GetLastError()));
+			}
 			knownFiles_[key] = {bytes, false}; error.clear(); return true;
 		} catch (const std::exception &e) {
 			if (!temporary.empty()) { std::error_code ignored; std::filesystem::remove(temporary, ignored); }

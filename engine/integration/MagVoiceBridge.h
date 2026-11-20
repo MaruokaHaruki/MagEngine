@@ -26,6 +26,7 @@
 #include <vector>
 #include <windows.h>
 
+/// @brief WASAPIで既定の入力機器を開き、取り込んだ音声の解析結果を提供する。
 class MagVoiceBridge {
 public:
 	MagVoiceBridge();

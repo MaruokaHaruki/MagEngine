@@ -1,0 +1,377 @@
+/*********************************************************************
+ * \file ProductionRegression.cpp
+ * \brief 制作目標の回帰検証
+ *********************************************************************/
+#include "MagFramework.h"
+#include "Logger.h"
+#include "Sprite.h"
+#include "engine/scene/World.h"
+#include "engine/scene/SceneTransform.h"
+#include "engine/base/time/FixedStep.h"
+#include "engine/editor/EditorDocumentStore.h"
+#include "engine/editor/EditorPlaySession.h"
+#include "engine/graphics/object3d/Object3d.h"
+#include "engine/render/resource/model/ModelManager.h"
+#include "application/scene/GameScene.h"
+#include <filesystem>
+#include <format>
+#include <memory>
+#include <fstream>
+#include <numbers>
+#include <stdexcept>
+#include <utility>
+
+namespace MagEngine {
+	///=============================================================================
+	/// 実機回帰用に転送元の保持数と論理バイト数を取得する
+	struct TextureUploadTests {
+		static std::pair<size_t, uint64_t> RetainedUploads(const DirectXCore &graphics) {
+			uint64_t bytes = 0;
+			for (const auto &buffer : graphics.textureUploadBuffers_) {
+				bytes += buffer->GetDesc().Width;
+			}
+			return {graphics.textureUploadBuffers_.size(), bytes};
+		}
+	};
+
+	///=============================================================================
+	/// 保存の最終照合が終わった直後に別の書き手を再現する
+	struct EditorDocumentStoreTests {
+		static bool SaveWithExternalChange(EditorDocumentStore &store, const std::filesystem::path &path,
+			const EditorDocument &document, std::string &error) {
+			return store.SaveImpl(path, document, error, false, [](const std::filesystem::path &destination) {
+				std::ofstream external(destination, std::ios::binary | std::ios::trunc);
+				external << "external update";
+				external.close();
+				if (!external) { throw std::runtime_error("Cannot simulate external update"); }
+			});
+		}
+	};
+
+	///=============================================================================
+	/// デバイスに依存しない押下の保持と消費
+	struct EditorInputTests {
+		static bool VerifySimulationInput() {
+			Input input;
+			input.keyState_[DIK_SPACE] = 0x80;
+			input.CaptureSimulationInput();
+			// 1フレーム目にtickがない状態で、次フレームの押下状態に進める。
+			input.keyStatePrev_[DIK_SPACE] = 0x80;
+			input.CaptureSimulationInput();
+			input.BeginSimulationTick();
+			const bool first = input.TriggerKey(DIK_SPACE);
+			input.EndSimulationTick();
+			input.BeginSimulationTick();
+			const bool next = input.TriggerKey(DIK_SPACE);
+			input.EndSimulationTick();
+			return first && !next && input.PushKey(DIK_SPACE);
+		}
+	};
+}
+
+namespace {
+	///=============================================================================
+	/// テクスチャ読込と再試行
+	void Require(bool condition, const char *message) {
+		if (!condition) { throw std::runtime_error(message); }
+	}
+
+	template<class Operation>
+	void RequireFailure(Operation operation, const char *expected) {
+		try { operation(); }
+		catch (const std::runtime_error &error) {
+			Require(std::string_view(error.what()).find(expected) != std::string_view::npos, error.what());
+			return;
+		}
+		throw std::runtime_error("Expected failure: " + std::string(expected));
+	}
+
+	class ProductionRegression final : public MagEngine::MagFramework {
+		void InitializeApplication() override {
+			auto &textures = *textureManager_;
+			engineContext_.modelManager->LoadModel("multiMaterial.obj");
+			Require(textures.GetSrvHandleGPU("uvChecker.dds").ptr != textures.GetSrvHandleGPU("monsterBall.dds").ptr,
+				"Multi-material model did not load both diffuse textures");
+			const auto &multi = engineContext_.modelManager->FindModel("multiMaterial.obj")->GetModelData();
+			Require(multi.vertices.size() == 42 && multi.meshRanges.size() == 2,
+				"Multi-material model did not preserve the two ranges");
+			Require(multi.meshRanges[0].firstVertex == 0 && multi.meshRanges[0].vertexCount == 6 &&
+				multi.meshRanges[0].material.textureFilePath == "uvChecker.dds" &&
+				multi.meshRanges[1].firstVertex == 6 && multi.meshRanges[1].vertexCount == 36 &&
+				multi.meshRanges[1].material.textureFilePath == "monsterBall.dds",
+				"Multi-material model bound a diffuse texture to the wrong vertices");
+			engineContext_.modelManager->LoadModel("axis.obj");
+			const auto &single = engineContext_.modelManager->FindModel("axis.obj")->GetModelData();
+			Require(single.meshRanges.size() == 1 && single.meshRanges[0].firstVertex == 0 &&
+				single.meshRanges[0].vertexCount == single.vertices.size() &&
+				single.meshRanges[0].material.textureFilePath == "uvChecker.dds", "Single-material draw was split");
+			modelObject_.Initialize(object3dSetup_.get());
+			modelObject_.SetModel("multiMaterial.obj");
+			auto &allocator = dxCore_->GetResourceAllocator();
+			const auto allocated = allocator.GetAllocatedCount();
+			for (const char *path : {"RegressionMissing.bmp", "RegressionCorrupt.png", "RegressionCorrupt.dds"}) {
+				RequireFailure([&] { textures.LoadTexture(path); }, path);
+				RequireFailure([&] { (void)textures.GetSrvHandleGPU(path); }, "not loaded");
+				Require(allocator.GetAllocatedCount() == allocated, "Failed image consumed an SRV");
+			}
+			const auto source = std::filesystem::path("resources/texture/RegressionValid.bmp");
+			for (const char *path : {"RegressionMissing.bmp", "RegressionCorrupt.png"}) {
+				std::filesystem::copy_file(source, source.parent_path() / path, std::filesystem::copy_options::overwrite_existing);
+				textures.LoadTexture(path);
+				Require(textures.GetMetadata(path).width == 2, "Retry did not load the replacement image");
+			}
+			const auto [count, bytes] = MagEngine::TextureUploadTests::RetainedUploads(*dxCore_);
+			Require(count >= 2 && bytes > 0, "Texture upload buffers were released before submission");
+			Logger::Log(std::format("Texture upload buffers before submission: {} ({} logical bytes)", count, bytes));
+			sprite_ = std::make_unique<MagEngine::Sprite>();
+			sprite_->Initialize(spriteSetup_.get(), "RegressionMissing.bmp");
+		}
+
+		void UpdateApplication(const FrameTime &) override {
+			if (frames_ != 0) {
+				const auto [count, bytes] = MagEngine::TextureUploadTests::RetainedUploads(*dxCore_);
+				Require(count == 0 && bytes == 0, "Texture upload buffers survived the submission fence");
+				Require(textureManager_->GetSrvHandleGPU("RegressionMissing.bmp").ptr != 0,
+					"Texture SRV did not survive upload buffer release");
+				Logger::Log("Texture upload buffers after submission fence: 0 (0 logical bytes)");
+			}
+			if (frames_ == 1) {
+				modelObject_.ChangeTexture("uvChecker.dds");
+				RequireFailure([&] { modelObject_.ChangeTexture("RegressionMissingReplacement.dds"); },
+					"RegressionMissingReplacement.dds");
+				const auto source = std::filesystem::path("resources/texture/RegressionValid.bmp");
+				for (int i = 0; i < 12; ++i) {
+					const auto name = std::format("RegressionRuntime{}.bmp", i);
+					std::filesystem::copy_file(source, source.parent_path() / name);
+					textureManager_->LoadTexture(name);
+				}
+				const auto [count, bytes] = MagEngine::TextureUploadTests::RetainedUploads(*dxCore_);
+				Require(count == 12 && bytes > 0, "Runtime texture upload buffers were released before submission");
+				Logger::Log(std::format("Runtime texture upload buffers before submission: {} ({} logical bytes)", count, bytes));
+				sprite_->SetTexture("RegressionRuntime0.bmp");
+			}
+			modelObject_.Update();
+			sprite_->Update();
+			isEndRequest_ = ++frames_ == 3;
+			if (!isEndRequest_) { return; }
+			auto &textures = *textureManager_;
+			auto &allocator = dxCore_->GetResourceAllocator();
+			while (allocator.GetRemainingCount() != 0) {
+				Require(allocator.Allocate().IsValid(), "Failed to fill regression heap");
+			}
+			RequireFailure([&] { textures.LoadTexture("RegressionValid.bmp"); }, "SRV capacity");
+			RequireFailure([&] { (void)textures.GetTextureIndex("RegressionValid.bmp"); }, "not loaded");
+			textures.LoadTexture("RegressionMissing.bmp");
+		}
+
+		void RegisterApplicationRenderables(MagEngine::RenderWorld &renderWorld) override {
+			modelObject_.RegisterRenderables(renderWorld);
+			sprite_->RegisterRenderables(renderWorld);
+		}
+
+		MagEngine::Object3d modelObject_;
+
+		void FinalizeApplication() override { sprite_.reset(); }
+
+		std::unique_ptr<MagEngine::Sprite> sprite_;
+		int frames_ = 0;
+	};
+
+	///=============================================================================
+	/// 生成前検証と親付き画像の座標
+	void VerifyWorld() {
+		using namespace MagEngine;
+		EditorDocument document;
+		EditorObjectRecord parent;
+		parent.transform.translate = {10, 0, 0};
+		parent.transform.scale = {2, 1, 1};
+		const auto parentId = AddObject(document, parent);
+		World world(document);
+		EditorObjectRecord sprite;
+		sprite.typeId = "sprite";
+		sprite.settings = {{"mode", 1}, {"parent", parentId}};
+		sprite.physics.collider = ColliderMode::Trigger;
+		sprite.transform.translate = {2, 0, 0};
+		auto invalid = sprite;
+		invalid.transform.scale.x = -1;
+		try {
+			world.RequestSpawn(invalid);
+			throw std::runtime_error("Invalid scale was queued");
+		} catch (const std::invalid_argument &) {}
+		Require(document.objects.size() == 1 && document.nextId == 2, "Invalid spawn changed the document");
+		world.RequestSpawn(sprite);
+		world.Update(0);
+		const auto handle = world.RequireObject(2);
+		const auto &record = *FindObject(document, handle.id);
+		const auto box = World::GetCollisionBox(record, {}, &document);
+		const auto pose = SpatialSpriteWorldPose(record, document);
+		Require(box && box->center.x == 14 && box->center.x == pose.m[3][0] && box->size.x == 2,
+			"Parent transform does not affect the collider and render pose equally");
+		world.MoveAndCollide(handle, {2, 0, 0});
+		Require(world.TryGetTransform(handle)->translate.x == 3, "World move did not convert to parent-local motion");
+	}
+
+	///=============================================================================
+	/// 固定tickと動体の相対掃引
+	void VerifyFixedMotion() {
+		using namespace MagEngine;
+		for (const int rate : {30, 60, 144}) {
+			FixedStep clock;
+			EditorDocument document;
+			EditorObjectRecord box;
+			box.physics.collider = ColliderMode::Solid;
+			box.transform.translate.x = -2;
+			const auto a = AddObject(document, box);
+			box.transform.translate.x = 2;
+			const auto b = AddObject(document, box);
+			World world(document);
+			int executed = 0;
+			for (int frame = 0; frame < rate; ++frame) {
+				const int ticks = clock.Advance(1.0f / static_cast<float>(rate));
+				for (int tick = 0; tick < ticks; ++tick) {
+					const World::Motion first{world.Find(a), {2, 0, 0}}, second{world.Find(b), {-2, 0, 0}};
+					const auto hits = world.SweepMotions(std::array{first, second});
+					const auto reversed = world.SweepMotions(std::array{second, first});
+					Require(hits.size() == 1 && reversed.size() == 1 && hits.front().first.id == a &&
+						hits.front().second.id == b && reversed.front().first.id == a &&
+						reversed.front().second.id == b && hits.front().fraction == 0.75f &&
+						reversed.front().fraction == hits.front().fraction, "Relative motion changed with update or request order");
+					++executed;
+				}
+			}
+			Require(executed == 60, "Frame rate changed the number of fixed ticks");
+			Require(clock.Advance(0.1f) == 4 && clock.Advance(0.001f) == 0, "Tick limit left a catch-up backlog");
+			clock.Reset();
+			Require(clock.Advance(0.016f) == 0, "Pause reset retained elapsed time");
+		}
+		EditorDocument document;
+		EditorObjectRecord box;
+		box.physics.collider = ColliderMode::Solid;
+		const auto left = AddObject(document, box);
+		const auto overlapping = AddObject(document, box);
+		box.transform.translate.x = 4;
+		const auto moving = AddObject(document, box);
+		World world(document);
+		const auto hits = world.SweepMotions(std::array{World::Motion{world.Find(moving), {-4, 0, 0}}});
+		Require(hits.size() == 2 && hits[0].first.id == left && hits[1].first.id == overlapping &&
+			hits[0].second.id == moving && hits[1].second.id == moving &&
+			hits[0].fraction == 0.75f && hits[1].fraction == hits[0].fraction,
+			"Sparse motion lost a static contact or changed the canonical ID order");
+	}
+
+	///=============================================================================
+	/// Blender旧形式の親子姿勢と判定箱の変換
+	void VerifyLegacyImport() {
+		using namespace MagEngine;
+		const auto root = std::filesystem::current_path();
+		const auto path = root / "LegacyImport.json";
+		{
+			std::ofstream file(path);
+			file << R"({"objects":[{"type":"EMPTY","name":"Parent",
+				"transform":{"translation":[10,0,3],"scale":[2,3,4]},
+				"children":[{"type":"MESH","name":"Child","file_name":"Bullet.obj",
+				"transform":{"translation":[1,2,3],"rotation":[0,90,0]},
+				"collider":{"type":"BOX","center":[0,0,2],"size":[1,2,3]}}]}]})";
+			file.close();
+			Require(static_cast<bool>(file), "Cannot write legacy import fixture");
+		}
+		EditorDocument document;
+		std::string error;
+		EditorDocumentStore store(root);
+		Require(store.ImportBlender(path, document, error), "Cannot import legacy Blender scene");
+		Require(document.objects.size() == 2 && document.objects.front().modelPath.empty(),
+			"Legacy EMPTY and MESH were not flattened");
+		const auto &child = document.objects.back();
+		const auto &pose = child.transform;
+		Require(child.modelPath == "model/Bullet.obj" && pose.translate.x == 12 && pose.translate.y == 6 &&
+			pose.translate.z == -15 && pose.scale.x == 2 && pose.scale.y == 3 && pose.scale.z == 4 &&
+			std::abs(pose.rotate.y + std::numbers::pi_v<float> / 2) < 1e-5f,
+			"Legacy model path or parent transform changed");
+		Require(child.physics.collider == ColliderMode::Solid && child.physics.center.z == -2 &&
+			child.physics.size.x == 1 && child.physics.size.y == 2 && child.physics.size.z == 3,
+			"Legacy BOX was not converted to a solid collider");
+	}
+
+	///=============================================================================
+	/// 保存競合後の外部版と編集内容の回収
+	void VerifySceneSaveConflict() {
+		using namespace MagEngine;
+		const auto root = std::filesystem::current_path();
+		const auto path = root / "SaveConflict.json";
+		EditorDocument document;
+		EditorDocumentStore store(root);
+		std::string error;
+		Require(store.Save(path, document, error), "Cannot create save conflict fixture");
+		document.camera.translate.x = 5;
+		Require(store.Save(path, document, error), "Normal overwrite failed");
+		document.camera.translate.x = 10;
+		Require(!EditorDocumentStoreTests::SaveWithExternalChange(store, path, document, error),
+			"Save accepted a late external update");
+		const auto diagnostic = error;
+		Require(store.Save(root / "SaveConflictCopy.json", document, error),
+			"Edited document could not be saved separately");
+		bool recovered = false;
+		for (const auto &entry : std::filesystem::directory_iterator(root)) {
+			if (!entry.is_directory() || entry.path().extension() != ".recovery") { continue; }
+			const auto backup = entry.path() / "external.json";
+			const auto utf8 = backup.u8string();
+			if (diagnostic.find(std::string(utf8.begin(), utf8.end())) == std::string::npos) { continue; }
+			std::ifstream stream(backup, std::ios::binary);
+			const std::string bytes((std::istreambuf_iterator<char>(stream)), {});
+			recovered = bytes == "external update";
+		}
+		Require(recovered, "External update was not preserved at the reported path");
+	}
+
+	///=============================================================================
+	/// 保存・専用C++実行・選択反映の回帰
+	void VerifyProductionScene() {
+		using namespace MagEngine;
+		const auto root = std::filesystem::current_path();
+		const auto scenePath = std::filesystem::path("resources/config/scenes/production_preview.json");
+		const auto savedPath = root / "ProductionRoundTrip.json";
+		EditorDocument source;
+		std::string error;
+		EditorDocumentStore author(root);
+		Require(author.Load(root / scenePath, source, error), "Cannot load production preview");
+		Require(author.Save(savedPath, source, error), "Cannot save production preview");
+		EditorDocument edited;
+		EditorDocumentStore reopened(root);
+		Require(reopened.Load(savedPath, edited, error) && EqualDocument(edited, source), "Saved scene did not round trip");
+
+		EditorPlaySession play;
+		Require(play.Start(edited, error), "Cannot start preview play session");
+		World world(play.Runtime());
+		auto scene = CreateGameScene(scenePath);
+		Require(scene->OnEnter(world, error), "Preview scene OnEnter failed");
+		scene->OnUpdate(world, 1.0f / 60);
+		Require(world.TryGetTransform(world.RequireObject(1))->rotate.y > 0, "Dedicated C++ did not rotate preview");
+		Require(play.RecordUserEdit(1, "name", "Selected edit", error), "Cannot record preview edit");
+		Require(play.RecordUserEdit(1, "visible", false, error), "Cannot record second preview edit");
+		play.Stop();
+		EditorHistory history;
+		const std::array selected{EditorPropertyKey{1, "name"}};
+		Require(play.ApplySelected(edited, selected, history, error), "Cannot apply selected Preview edit");
+		Require(edited.objects.front().name == "Selected edit" && edited.objects.front().visible &&
+			edited.objects.front().transform.rotate.y == 0, "Unselected or runtime motion leaked into saved state");
+		Require(history.Undo(edited) && EqualDocument(edited, source), "Undo did not restore the editing scene");
+		Require(reopened.Save(savedPath, edited, error), "Cannot save after undo");
+	}
+}
+
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
+	try {
+		VerifyWorld();
+		VerifyFixedMotion();
+		VerifyLegacyImport();
+		VerifySceneSaveConflict();
+		Require(MagEngine::EditorInputTests::VerifySimulationInput(), "Input was lost before a tick or repeated across ticks");
+		VerifyProductionScene();
+		ProductionRegression regression;
+		regression.Run();
+		return 0;
+	} catch (const std::exception &error) {
+		Logger::Log(error.what(), Logger::LogLevel::Error);
+		return 1;
+	}
+}

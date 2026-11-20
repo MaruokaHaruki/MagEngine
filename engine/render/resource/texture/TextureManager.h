@@ -25,7 +25,6 @@ namespace MagEngine {
 	struct TextureData {
 		DirectX::TexMetadata metadata{};
 		Microsoft::WRL::ComPtr<ID3D12Resource> resource;
-		Microsoft::WRL::ComPtr<ID3D12Resource> interMediateResource;
 		DescriptorHandle srvHandle{};
 	};
 

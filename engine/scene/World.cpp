@@ -213,6 +213,7 @@ namespace MagEngine {
                 throw std::invalid_argument("Only one motion per object is allowed");
             }
         }
+        /// @brief 一括判定の開始時の境界と予定変位。移動要求の有無は変位ゼロと区別する。
         struct Body {
             EditorObjectId id;
             CollisionBox box;
@@ -227,13 +228,14 @@ namespace MagEngine {
                 bodies.push_back({record.id, *box, requested ? motion->second : MagMath::Vector3{}, requested});
             }
         }
-        std::ranges::sort(bodies, {}, &Body::id);
+        // 移動要求のある物体を先頭に集め、静止物体同士の組を列挙しない。
+        const auto stationary = std::ranges::partition(bodies, &Body::requested).begin();
+        const auto movingCount = static_cast<size_t>(stationary - bodies.begin());
         std::vector<MotionHit> hits;
-        for (size_t i = 0; i < bodies.size(); ++i) {
-            const auto &a = bodies[i];
+        for (size_t i = 0; i < movingCount; ++i) {
             for (size_t j = i + 1; j < bodies.size(); ++j) {
-                const auto &b = bodies[j];
-                if (!a.requested && !b.requested) { continue; }
+                const auto [a, b] = std::minmax(bodies[i], bodies[j],
+                    [](const Body &left, const Body &right) { return left.id < right.id; });
                 const auto mode = PairMode(a.box.mode, b.box.mode);
                 const auto fraction = SweepBox(a.box, b.box, a.displacement - b.displacement, mode);
                 if (fraction) { hits.push_back({{a.id, token_}, {b.id, token_}, mode, *fraction}); }
@@ -293,6 +295,7 @@ namespace MagEngine {
             return;
         }
 
+        /// @brief 位置をまとめて反映するまで、重力ステップの判定に使う境界と変位を保持する。
         struct Body {
             EditorObjectRecord *record;
             std::optional<CollisionBox> box; // ステップ開始時点の境界。位置確定までは全対象がこれを参照する。

@@ -19,6 +19,7 @@ namespace MagEngine {
 		virtual void RegisterRenderables(RenderWorld &world) = 0;
 		virtual EditorBounds GetBounds() const = 0;
 	};
+	/// @brief 配置型の設定検証、編集 UI、境界、描画実体の生成を登録する。
 	struct EditorTypeDescriptor {
 		std::string typeId;
 		nlohmann::json defaultSettings = nlohmann::json::object();
@@ -28,6 +29,7 @@ namespace MagEngine {
 		std::function<EditorBounds(const EditorObjectRecord &)> getBounds;
 		std::function<std::unique_ptr<EditorRenderable>(const EditorObjectRecord &)> create;
 	};
+	/// @brief 型 ID から配置型の契約を引く。登録された記述子はレジストリが所有する。
 	class EditorTypeRegistry {
 	public:
 		/// @brief 同じ型IDや空のIDは登録しない

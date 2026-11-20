@@ -22,6 +22,7 @@
 ///                        namespace MagEngine
 namespace MagEngine {
 	class DirectXCore;
+	/// \brief 全画面描画で入力画像をグレースケールへ変換する。
 	class GrayscaleEffect {
 
 		///--------------------------------------------------------------

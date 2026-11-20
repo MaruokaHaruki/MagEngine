@@ -6,6 +6,7 @@
 #include "EditorViewportMath.h"
 #include <functional>
 namespace MagEngine {
+	/// @brief シーン画像を表示し、そのフレームで画像に入力できる領域を保持する。
 	class EditorViewport {
 	public:
 		/// @brief パネル未表示でも古い画像領域へ入力を流さないため、毎フレーム先に呼ぶ

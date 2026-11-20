@@ -15,6 +15,7 @@
  ///                        namespace MagEngine
 namespace MagEngine {
 	class TextureManager;
+	/// @brief 粒子のインスタンス描画に共通のパイプラインを管理する。
 	class ParticleSetup {
 		///--------------------------------------------------------------
 		///						 メンバ関数

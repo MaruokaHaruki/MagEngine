@@ -73,13 +73,15 @@ jobs:
           path: |
             ${{ github.workspace }}/../Generated/Release/
             !${{ github.workspace }}/../Generated/Release/**/*.pdb
+            !${{ github.workspace }}/../Generated/Release/.magengine-runtime-assets
           if-no-files-found: error
 
 
       - name: Package game
         run: |
           New-Item -ItemType Directory -Force ../Generated/packages | Out-Null
-          Compress-Archive -Path ../Generated/Release/* -DestinationPath ../Generated/packages/Game-Release.zip -Force
+          $entries = Get-ChildItem -LiteralPath ../Generated/Release | Where-Object Name -ne '.magengine-runtime-assets'
+          Compress-Archive -LiteralPath $entries.FullName -DestinationPath ../Generated/packages/Game-Release.zip -Force
 
       # GitHub Release作成
       - name: Create GitHub Release

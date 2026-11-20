@@ -16,6 +16,7 @@
 #include <format>
 #include <string>
 #include <thread>
+#include <vector>
 #include <wrl.h>
 //========================================
 // 自作関数
@@ -62,6 +63,7 @@ namespace MagEngine {
 	class PostEffectManager;
 	class RenderBarrierRecorder;
 	class TextureManager;
+	/// @brief 描画デバイス、コマンドキュー、フレーム資源を所有し、送信と Fence 待機を管理する。
 	class DirectXCore : public IRenderResourceResolver {
 	public:
 		///--------------------------------------------------------------
@@ -243,11 +245,11 @@ namespace MagEngine {
 		Microsoft::WRL::ComPtr<ID3D12Resource> CreateTextureResource(const DirectX::TexMetadata &metadata);
 
 		//========================================
-		/// @brief UploadTextureData テクスチャデータのアップロード
-		/// @param texture テクスチャリソース
+		/// @brief 現在のコマンドリストにテクスチャ転送を記録する
+		/// @param texture 転送先。呼び出し側がGPU完了まで保持する。
 		/// @param mipImages ミップマップ画像
-		/// @return
-		Microsoft::WRL::ComPtr<ID3D12Resource> UploadTextureData(Microsoft::WRL::ComPtr<ID3D12Resource> texture, const DirectX::ScratchImage &mipImages);
+		/// @note 転送用の中間バッファはDirectXCoreが送信Fenceの完了まで保持する。
+		void UploadTextureData(ID3D12Resource &texture, const DirectX::ScratchImage &mipImages);
 
 		//========================================
 		/// @brief CompileShader シェーダーのコンパイル
@@ -500,6 +502,9 @@ namespace MagEngine {
 		//========================================
 		// フレーム単位のコマンド記録状態
 		std::array<FrameContext, FramesInFlight> frameContexts_;
+		// 現在のコマンドリストが参照する転送元。送信Fence完了後に解放する。
+		std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> textureUploadBuffers_;
+		friend struct TextureUploadTests; // 制作回帰で中間バッファの寿命を確認する。
 		Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList_;
 		RenderBarrierRecorder *renderBarrierRecorder_ = nullptr;
 		RenderTransitionExecutor *renderTransitionExecutor_ = nullptr;

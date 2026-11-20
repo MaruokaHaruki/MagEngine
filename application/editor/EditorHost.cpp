@@ -48,6 +48,7 @@ namespace MagEngine {
 			return bounds;
 		}
 
+		/// @brief 配置された画像を所有し、空間画像と画面画像の設定を描画へ反映する。
 		class SpriteEditorInstance final : public EditorRenderable {
 		public:
 			SpriteEditorInstance(const EngineContext &context, const EditorObjectRecord &record) : context_(context) {
@@ -85,6 +86,7 @@ namespace MagEngine {
 			std::unique_ptr<Sprite> sprite_;
 		};
 
+		/// @brief 配置された雲の描画実体を所有し、文書側の姿勢と設定を毎フレーム反映する。
 		class CloudEditorInstance final : public EditorRenderable {
 		public:
 			explicit CloudEditorInstance(const EngineContext &context) { cloud_.Initialize(context.cloudSetup); }
@@ -111,6 +113,7 @@ namespace MagEngine {
 				(left.typeId != "sprite" || left.settings.value("texture", std::string{}) == right.settings.value("texture", std::string{}));
 		}
 
+		/// @brief 配置されたモデルの描画実体と選択用境界を保持する。
 		class Object3dEditorInstance final : public EditorRenderable {
 		public:
 			Object3dEditorInstance(const EngineContext &context, const EditorObjectRecord &record) {
@@ -524,12 +527,10 @@ namespace MagEngine {
 			try {
 				auto &input = *Input::GetInstance();
 				input.CaptureSimulationInput();
-				auto &runtime = session_.Runtime();
 				const auto tickTime = FrameTime::Create(static_cast<float>(FixedStep::kSeconds));
 				const int ticks = runtimeStep_.Advance(frameTime.unscaledDeltaTime);
 				for (int tick = 0; tick < ticks; ++tick) {
 					input.BeginSimulationTick();
-					if (runtimeUpdate_) { runtimeUpdate_(tickTime, runtime); }
 					if (runtimeScene_) { runtimeScene_->OnUpdate(*runtimeWorld_, tickTime.unscaledDeltaTime); }
 					runtimeWorld_->Update(tickTime.unscaledDeltaTime);
 					input.EndSimulationTick();
@@ -578,6 +579,6 @@ namespace MagEngine {
 		if (context_ && options_.editor) { context_->cameraManager->SetViewportCamera(nullptr); }
 		if (panels_ && options_.editor) { panels_->Unregister(*context_->editorUiSystem); }
 #endif
-		context_->graphics->WaitForGpuIdle(true); objects_.clear(); panels_.reset(); store_.reset(); runtimeUpdate_ = {}; context_ = nullptr;
+		context_->graphics->WaitForGpuIdle(true); objects_.clear(); panels_.reset(); store_.reset(); context_ = nullptr;
 	}
 }

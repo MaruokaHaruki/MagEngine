@@ -8,15 +8,18 @@
 #include <span>
 #include <optional>
 namespace MagEngine {
+	/// @brief 選択反映と取り消しに使う配置 ID とプロパティ名の組。
 	struct EditorPropertyKey {
 		EditorObjectId objectId = 0;
 		std::string property;
 		bool operator<(const EditorPropertyKey &other) const { return objectId != other.objectId ? objectId < other.objectId : property < other.property; }
 	};
+	/// @brief 同じプロパティの変更前後の値。
 	struct EditorPropertyChange { nlohmann::json before; nlohmann::json after; };
 	/// @brief 保存可能プロパティの読み書き。失敗時は対象を変更しない
 	bool WriteEditorProperty(EditorObjectRecord &object, std::string_view key, const nlohmann::json &value, std::string &error);
 	nlohmann::json ReadEditorProperty(const EditorObjectRecord &object, std::string_view key);
+	/// @brief 編集文書のコピーを再生用に所有し、手動変更だけを反映候補として保持する。
 	class EditorPlaySession {
 	public:
 		bool Start(const EditorDocument &document, std::string &error);
@@ -38,6 +41,7 @@ namespace MagEngine {
 		std::map<EditorPropertyKey, EditorPropertyChange> pending_;
 		bool running_ = false;
 		bool paused_ = false;
+		/// @brief 再生中の操作を取り消す際に、実行値と反映候補を復元するための記録。
 		struct UserEdit {
 			EditorPropertyKey key;
 			nlohmann::json before, after;

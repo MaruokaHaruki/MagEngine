@@ -79,7 +79,7 @@ namespace MagEngine {
 		try {
 			textureData.metadata = image.GetMetadata();
 			textureData.resource = dxCore_->CreateTextureResource(textureData.metadata);
-			textureData.interMediateResource = dxCore_->UploadTextureData(textureData.resource, image);
+			dxCore_->UploadTextureData(*textureData.resource.Get(), image);
 		} catch (const std::exception &error) {
 			textureDatas_.erase(entry);
 			throw std::runtime_error("Texture upload failed for '" + fullPath + "': " + error.what());

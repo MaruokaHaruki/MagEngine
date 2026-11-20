@@ -16,6 +16,7 @@
 #include <array>
 #include <map>
 namespace MagEngine {
+	/// @brief 制作画面の編集文書と再生セッションを管理し、描画実体を所有する。
 	class EditorHost {
 	public:
 		void Initialize(const EngineContext &context, const EditorLaunchOptions &options);
@@ -24,8 +25,6 @@ namespace MagEngine {
 		void RegisterRenderables(RenderWorld &world);
 		void Finalize();
 		bool CanClose();
-		/// @brief 再生用のゲーム側更新。外部資源を持つ場合は終了前に解除する
-		void SetRuntimeUpdate(std::function<void(const FrameTime &, EditorDocument &)> callback) { runtimeUpdate_ = std::move(callback); }
 		EditorTypeRegistry &GetTypeRegistry() { return registry_; }
 		bool IsViewportInputEnabled() const { return panels_ && panels_->viewportFocused; }
 			/// @brief 保存パスに応じたゲームシーンを再生ごとに生成する。
@@ -68,7 +67,6 @@ namespace MagEngine {
 		std::map<EditorObjectId, std::unique_ptr<EditorRenderable>> objects_;
 		std::map<EditorObjectId, EditorBounds> bounds_;
 		Camera camera_;
-		std::function<void(const FrameTime &, EditorDocument &)> runtimeUpdate_;
 		Request request_ = Request::None;
 		bool hasApplied_ = false;
 	};
