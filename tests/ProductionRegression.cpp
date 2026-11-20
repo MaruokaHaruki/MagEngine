@@ -86,6 +86,7 @@ namespace {
 		throw std::runtime_error("Expected failure: " + std::string(expected));
 	}
 
+	/// @brief 実機 D3D12 の制作回帰。転送用の検証データと描画実体を短いフレーム列で使う。
 	class ProductionRegression final : public MagEngine::MagFramework {
 		void InitializeApplication() override {
 			auto &textures = *textureManager_;
