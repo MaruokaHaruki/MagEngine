@@ -20,6 +20,7 @@
 #include <format>
 #include <memory>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
@@ -192,13 +193,41 @@ namespace {
 			ApplySpriteScene("RegressionRuntime0.bmp");
 		}
 
+		/// @brief シェーダー再読込：成功、壊れたシェーダーでの失敗（直前の PSO を維持）、復旧
+		/// @note 以降のフレームは再読込した PSO と維持した PSO で描くため、D3D12 デバッグ層でも確認される。
+		void VerifyShaderReload() {
+			std::string errors;
+			Require(ReloadShaders(errors), "Shader reload failed with valid shaders");
+			const auto shader = std::filesystem::path("resources/shader/Grayscale.PS.hlsl");
+			std::ifstream original(shader, std::ios::binary);
+			const std::string source((std::istreambuf_iterator<char>(original)), std::istreambuf_iterator<char>());
+			original.close();
+			Require(!source.empty(), "Cannot read the grayscale shader fixture");
+			const auto write = [&](const std::string &text) {
+				std::ofstream output(shader, std::ios::binary | std::ios::trunc);
+				output << text;
+				output.close();
+				Require(static_cast<bool>(output), "Cannot write the grayscale shader fixture");
+			};
+			write("this is not HLSL");
+			Require(!ReloadShaders(errors) && errors.find("grayscale") != std::string::npos,
+				"Broken post effect shader was not reported by name");
+			write(source);
+			Require(ReloadShaders(errors), "Shader reload did not recover after the shader was fixed");
+		}
+
 		/// @brief 前フレームに 3 段を実際に掛け、遷移と調整値が計画どおりだったか確認する
 		void VerifyPostEffectFrame() {
 			const auto &manager = *postEffectManager_;
 			Require(manager.GetActiveEffectCount() == 3, "Disabled post effect was applied or an enabled one was skipped");
 			const auto comparison = manager.CompareResourceTransitionPlanWithRecordedTransitions();
-			// NOTE: 最終段以外の 2 段で、中間 RT への切替と入力への戻しが 1 組ずつ発生する。
-			Require(comparison.isMatch && comparison.plannedCount == 4, "Post effect transitions did not follow the ping-pong plan");
+			// NOTE: 中間 RT へ書く段ごとに、RT への切替と入力への戻しが 1 組ずつ発生する。
+			//       BackBuffer へ書く構成では最終段を除く 2 段、エディター表示（ImGui あり）では 3 段すべて。
+			const bool toTexture = manager.IsOutputToTexture();
+			Require(comparison.isMatch && comparison.plannedCount == (toTexture ? 6u : 4u), "Post effect transitions did not follow the ping-pong plan");
+			// 3 段を交互に書くと、最終段の結果はシーン画像ではない側の RT に入る。
+			const uint32_t sceneIndex = dxCore_->GetRenderResourceIndex();
+			Require(manager.GetOutputIndex() == (toTexture ? 1 - sceneIndex : sceneIndex), "Viewport would show the wrong post effect output");
 			const auto *firstParams = manager.GetWrittenParamsForTesting(0);
 			const auto *thirdParams = manager.GetWrittenParamsForTesting(2);
 			Require(firstParams && (*firstParams)[0][0] == 0.5f && (*firstParams)[1][0] == 2.0f,
@@ -233,6 +262,7 @@ namespace {
 			}
 			if (frames_ == 2) {
 				VerifyPostEffectFrame();
+				VerifyShaderReload();
 				const auto source = std::filesystem::path("resources/texture/RegressionValid.bmp");
 				std::filesystem::copy_file(source, source.parent_path() / "RegressionScene.bmp");
 				ApplySpriteScene("RegressionScene.bmp");

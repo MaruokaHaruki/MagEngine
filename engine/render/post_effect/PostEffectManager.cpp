@@ -104,6 +104,20 @@ namespace MagEngine {
 		return true;
 	}
 
+	void PostEffectManager::ReloadPipelines(std::string &errors) {
+		// NOTE: active_ は差し替える PSO の生ポインターを持つため、次の SetStack まで空にしておく。
+		active_.clear();
+		const auto &descriptors = registry_.All();
+		PipelineBuilder builder(*dxCore_->GetDevice().Get(), *dxCore_);
+		for (size_t index = 0; index < descriptors.size(); ++index) {
+			try {
+				pipelines_[index] = builder.CreateGraphicsPipeline(CreateRecipe(rootSignature_.Get(), descriptors[index].pixelShader));
+			} catch (const std::exception &exception) {
+				errors += "画面効果 " + descriptors[index].id + ": " + exception.what() + "\n";
+			}
+		}
+	}
+
 	///=============================================================================
 	/// 適用リスト
 	void PostEffectManager::SetStack(const std::vector<PostEffectEntry> &entries) {
@@ -144,6 +158,7 @@ namespace MagEngine {
 			throw std::runtime_error("PostEffect: RenderTexture SRV is not registered");
 		}
 		uint32_t inputIndex = dxCore_->GetRenderResourceIndex();
+		outputIndex_ = inputIndex;
 
 		//========================================
 		// 効果なし：シーン画像をそのまま写す
@@ -161,11 +176,12 @@ namespace MagEngine {
 		// 中間 RT を交互に使って順に掛ける
 		const uint32_t count = static_cast<uint32_t>(active_.size());
 		uint32_t outputIndex = 1 - inputIndex;
-		resourceTransitionPlan_ = BuildResourceTransitionPlan(count, inputIndex);
+		resourceTransitionPlan_ = BuildResourceTransitionPlan(count, inputIndex, outputToTexture_);
 		commandList.SetGraphicsRootSignature(rootSignature_.Get());
 		for (uint32_t i = 0; i < count; ++i) {
-			const bool last = i == count - 1;
-			if (!last) {
+			// NOTE: 中間 RT へ書く段。エディター表示では最終段も中間 RT へ書き、BackBuffer には書かない。
+			const bool toTexture = i + 1 < count || outputToTexture_;
+			if (toTexture) {
 				TransitionPostEffectResource(ToResourceSlot(outputIndex), PostEffectStage::BeforeEffect, outputIndex,
 					D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
 				SwitchRenderTarget(outputIndex);
@@ -181,19 +197,21 @@ namespace MagEngine {
 			parameters.Bind(commandList);
 			commandList.DrawInstanced(3, 1, 0, 0);
 
-			if (!last) {
+			if (toTexture) {
 				TransitionPostEffectResource(ToResourceSlot(outputIndex), PostEffectStage::AfterEffect, outputIndex,
 					D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 				std::swap(inputIndex, outputIndex);
 			}
 		}
+		// 入れ替え後の入力側に最終段の結果がある（BackBuffer へ書いた場合は表示に使わない）。
+		if (outputToTexture_) { outputIndex_ = inputIndex; }
 	}
 
 	///=============================================================================
 	/// 診断
 	std::vector<PostEffectManager::PostEffectResourceTransition> PostEffectManager::BuildResourceTransitionPlan() const {
 		if (!dxCore_) { return {}; }
-		return BuildResourceTransitionPlan(static_cast<uint32_t>(active_.size()), dxCore_->GetRenderResourceIndex());
+		return BuildResourceTransitionPlan(static_cast<uint32_t>(active_.size()), dxCore_->GetRenderResourceIndex(), outputToTexture_);
 	}
 
 	PostEffectManager::PostEffectTransitionComparisonResult PostEffectManager::CompareResourceTransitionPlanWithRecordedTransitions() const {

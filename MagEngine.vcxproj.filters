@@ -2,6 +2,7 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" ToolsVersion="4.0">
   <ItemGroup>
     <Filter Include="engine\editor"><UniqueIdentifier>{6DEAB214-3C71-4CDA-8FE0-C2E93B328AAD}</UniqueIdentifier></Filter>
+    <Filter Include="engine\editor\types"><UniqueIdentifier>{3B7E2C51-9A4D-4E8F-B1C6-5D2A7F9E0B43}</UniqueIdentifier></Filter>
     <ClCompile Include="engine\editor\EditorDocument.cpp"><Filter>engine\editor</Filter></ClCompile>
     <ClInclude Include="engine\editor\EditorDocument.h"><Filter>engine\editor</Filter></ClInclude>
     <ClCompile Include="engine\editor\EditorHistory.cpp"><Filter>engine\editor</Filter></ClCompile>
@@ -104,12 +105,6 @@
     </Filter>
     <Filter Include="engine\render\post_effect">
       <UniqueIdentifier>{74E12099-C4EA-5460-A76B-4391E014FDF6}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="engine\render\post_effect\fullscreenPass">
-      <UniqueIdentifier>{41FFB6C6-0E9E-5D5D-8C19-D77AB011C74F}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="engine\render\post_effect\grayscale">
-      <UniqueIdentifier>{CA38D6A6-7570-56E1-8F4F-E35718BB23CB}</UniqueIdentifier>
     </Filter>
     <Filter Include="engine\render\resource">
       <UniqueIdentifier>{8C629C47-26A7-513C-9424-57D83FC4A6F8}</UniqueIdentifier>
@@ -518,18 +513,6 @@
     <ClInclude Include="engine\render\pipeline\PipelineRecipe.h">
       <Filter>engine\render\pipeline</Filter>
     </ClInclude>
-    <ClCompile Include="engine\render\post_effect\fullscreenPass\FullscreenPassRendere.cpp">
-      <Filter>engine\render\post_effect\fullscreenPass</Filter>
-    </ClCompile>
-    <ClInclude Include="engine\render\post_effect\fullscreenPass\FullscreenPassRendere.h">
-      <Filter>engine\render\post_effect\fullscreenPass</Filter>
-    </ClInclude>
-    <ClCompile Include="engine\render\post_effect\grayscale\GrayscaleEffect.cpp">
-      <Filter>engine\render\post_effect\grayscale</Filter>
-    </ClCompile>
-    <ClInclude Include="engine\render\post_effect\grayscale\GrayscaleEffect.h">
-      <Filter>engine\render\post_effect\grayscale</Filter>
-    </ClInclude>
     <ClCompile Include="engine\render\post_effect\PostEffectManager.cpp">
       <Filter>engine\render\post_effect</Filter>
     </ClCompile>
@@ -537,12 +520,6 @@
       <Filter>engine\render\post_effect</Filter>
     </ClInclude>
     <ClInclude Include="engine\render\post_effect\PostEffectParameterSet.h">
-      <Filter>engine\render\post_effect</Filter>
-    </ClInclude>
-    <ClCompile Include="engine\render\post_effect\Vignetting.cpp">
-      <Filter>engine\render\post_effect</Filter>
-    </ClCompile>
-    <ClInclude Include="engine\render\post_effect\Vignetting.h">
       <Filter>engine\render\post_effect</Filter>
     </ClInclude>
     <ClCompile Include="engine\render\Renderer.cpp">
@@ -587,6 +564,15 @@
     <ClInclude Include="engine\utils\WstringUtility.h">
       <Filter>engine\utils</Filter>
     </ClInclude>
+    <ClCompile Include="engine\render\pipeline\RootSignatureBuilder.cpp"><Filter>engine\render\pipeline</Filter></ClCompile>
+    <ClInclude Include="engine\render\pipeline\RootSignatureBuilder.h"><Filter>engine\render\pipeline</Filter></ClInclude>
+    <ClCompile Include="engine\render\post_effect\PostEffectRegistry.cpp"><Filter>engine\render\post_effect</Filter></ClCompile>
+    <ClInclude Include="engine\render\post_effect\PostEffectRegistry.h"><Filter>engine\render\post_effect</Filter></ClInclude>
+    <ClInclude Include="engine\editor\types\BuiltinEditorTypes.h"><Filter>engine\editor\types</Filter></ClInclude>
+    <ClCompile Include="engine\editor\types\BuiltinEditorTypes.cpp"><Filter>engine\editor\types</Filter></ClCompile>
+    <ClCompile Include="engine\editor\types\Object3dEditorType.cpp"><Filter>engine\editor\types</Filter></ClCompile>
+    <ClCompile Include="engine\editor\types\SpriteEditorType.cpp"><Filter>engine\editor\types</Filter></ClCompile>
+    <ClCompile Include="engine\editor\types\CloudEditorType.cpp"><Filter>engine\editor\types</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\base\imGui\EditorPanelRegistry.h"><Filter>engine\base\imGui</Filter></ClInclude>

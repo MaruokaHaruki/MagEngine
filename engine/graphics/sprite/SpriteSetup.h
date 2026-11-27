@@ -122,6 +122,10 @@ namespace MagEngine {
 		/// @brief 既存テスト互換用。World Spriteの既存Depth契約を返す
 		static PipelineRecipe CreateDefaultRecipe(ID3D12RootSignature *rootSignature);
 
+		/// @brief シェーダーを再コンパイルして PSO を作り直す（Debug の「シェーダー再読込」用）
+		/// @note GPU 待機後に呼ぶ。作成に失敗した PSO は差し替えず、例外で理由を返す。
+		void ReloadPipeline() { CreateGraphicsPipeline(); }
+
 		///--------------------------------------------------------------
 		///						 プライベート関数
 	private:

@@ -34,7 +34,7 @@ namespace MagEngine {
         RegisterPanel("engine.line", "線描画", EditorUiCategory::Engine, EditorPanelScope::Engine, EditorDockRegion::Right, false, [context] { context->lineManager->DrawImGui(); });
         RegisterPanel("engine.trail", "トレイル", EditorUiCategory::Engine, EditorPanelScope::Engine, EditorDockRegion::Right, false, [context] { context->trailEffectManager->DrawImGui(); });
         RegisterPanel("engine.text", "テキスト", EditorUiCategory::Engine, EditorPanelScope::Engine, EditorDockRegion::Right, false, [context] { context->debugTextManager->DrawImGui(); });
-        RegisterPanel("engine.posteffect", "ポストエフェクト", EditorUiCategory::Engine, EditorPanelScope::Engine, EditorDockRegion::Right, false, std::move(rendering));
+        RegisterPanel("engine.posteffect", "描画の確認", EditorUiCategory::Engine, EditorPanelScope::Engine, EditorDockRegion::Right, false, std::move(rendering));
         RegisterPanel("engine.performance", "性能", EditorUiCategory::Engine, EditorPanelScope::Engine, EditorDockRegion::Bottom, false, std::move(performance));
     }
     bool EditorUiSystem::RegisterPanel(EditorUiPanelDesc panel) {

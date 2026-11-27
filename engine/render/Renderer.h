@@ -77,6 +77,11 @@ namespace MagEngine {
 		/// @brief パスを登録する。ID の重複、同じフェーズ・順序の重複、資源の重複宣言、空のパスは std::invalid_argument
 		/// @note Initialize の addPasses の中で呼ぶ。依存関係は Initialize の最後に一度だけ構築する。
 		void AddPass(RenderPassEntry entry);
+		/// @brief 実行順（フェーズ・順序）に並んだ登録済みパス。Renderer の寿命まで有効
+		const std::vector<RenderPassEntry> &GetPasses() const { return renderPasses_; }
+		/// @brief 確認用にパスの実行を切り替える（Debug の描画パス確認パネル用）
+		/// @return 未登録の ID、または PostProcess のパス（BackBuffer への遷移と合成を担うため止められない）なら false
+		bool SetPassEnabled(RenderPassId id, bool enabled);
 		const RenderGraph &GetRenderGraph() const {
 			return renderGraph_;
 		}

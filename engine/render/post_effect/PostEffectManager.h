@@ -82,6 +82,10 @@ namespace MagEngine {
 		/// 登録
 		/// @brief パイプラインを生成してから登録簿へ加える。コンパイル失敗・重複 ID では登録せず false
 		bool Register(PostEffectDescriptor descriptor, std::string &error);
+		/// @brief 登録済みの全効果のシェーダーを再コンパイルして PSO を作り直す（Debug の「シェーダー再読込」用）
+		/// @param errors 失敗した効果ごとに 1 行追記する。失敗した効果は直前の PSO を使い続ける
+		/// @note GPU 待機後、描画コマンドの記録前に呼ぶ。
+		void ReloadPipelines(std::string &errors);
 		/// @brief エディターの候補表示と文書の検証に使う。Manager の寿命まで有効
 		const PostEffectRegistry &GetRegistry() const { return registry_; }
 
@@ -95,6 +99,13 @@ namespace MagEngine {
 		void ApplyEffects(TextureManager &textureManager);
 		/// @brief 直近の SetStack で実際に掛ける段数
 		size_t GetActiveEffectCount() const { return active_.size(); }
+		/// @brief true なら最終段を BackBuffer ではなく中間 RT へ書く。エディターのビューポートに効果後の画像を出すため
+		/// @note ImGui の画面が BackBuffer を覆う構成（Debug）で有効にする。
+		void SetOutputToTexture(bool enabled) { outputToTexture_ = enabled; }
+		bool IsOutputToTexture() const { return outputToTexture_; }
+		/// @brief 効果を掛け終えた画像が入っている中間 RT の番号（0 か 1）。0 段ならシーン画像の番号
+		/// @note 直近の ApplyEffects の結果。段数の偶奇が変わったフレームでは、その前に読んだ値は 1 フレーム古い。
+		uint32_t GetOutputIndex() const { return outputIndex_; }
 
 		///--------------------------------------------------------------
 		/// 診断
@@ -110,7 +121,8 @@ namespace MagEngine {
 		std::vector<PostEffectResourceTransition> BuildResourceTransitionPlan() const;
 
 		[[nodiscard]]
-		std::vector<PostEffectResourceTransition> BuildResourceTransitionPlan(uint32_t enabledEffectCount, uint32_t initialInputIndex) const;
+		/// @param finalToTexture true なら最終段も中間 RT へ書く（エディター表示用）。その遷移も計画に含める
+		std::vector<PostEffectResourceTransition> BuildResourceTransitionPlan(uint32_t enabledEffectCount, uint32_t initialInputIndex, bool finalToTexture = false) const;
 
 		[[nodiscard]]
 		PostEffectTransitionComparisonResult CompareResourceTransitionPlanWithRecordedTransitions() const;
@@ -162,6 +174,8 @@ namespace MagEngine {
 		Microsoft::WRL::ComPtr<ID3D12Resource> paramBuffer_;
 		uint8_t *mappedParams_ = nullptr; // paramBuffer_ の永続マップ先。paramBuffer_ と同じ寿命
 		std::vector<ActiveEffect> active_;
+		bool outputToTexture_ = false;
+		uint32_t outputIndex_ = 0;
 
 		std::vector<PostEffectResourceTransition> resourceTransitionPlan_;
 		std::vector<PostEffectResourceTransition> resourceTransitions_;
@@ -171,9 +185,9 @@ namespace MagEngine {
 		return index == 0 ? PostEffectResourceSlot::Ping : PostEffectResourceSlot::Pong;
 	}
 
-	inline std::vector<PostEffectManager::PostEffectResourceTransition> PostEffectManager::BuildResourceTransitionPlan(uint32_t enabledEffectCount, uint32_t initialInputIndex) const {
+	inline std::vector<PostEffectManager::PostEffectResourceTransition> PostEffectManager::BuildResourceTransitionPlan(uint32_t enabledEffectCount, uint32_t initialInputIndex, bool finalToTexture) const {
 		std::vector<PostEffectResourceTransition> plan;
-		if (enabledEffectCount <= 1) {
+		if (enabledEffectCount == 0 || (enabledEffectCount == 1 && !finalToTexture)) {
 			return plan;
 		}
 
@@ -182,7 +196,7 @@ namespace MagEngine {
 		uint32_t sequence = 0;
 
 		for (uint32_t i = 0; i < enabledEffectCount; ++i) {
-			if (i < enabledEffectCount - 1) {
+			if (i < enabledEffectCount - 1 || finalToTexture) {
 				// NOTE: 既存実装で実際に発行していた中間RTV化だけを計画化し、Source側の推測Barrierは増やさない。
 				plan.push_back(PostEffectResourceTransition{
 					ToResourceSlot(outputIndex),
@@ -193,7 +207,7 @@ namespace MagEngine {
 					outputIndex});
 			}
 
-			if (i < enabledEffectCount - 1) {
+			if (i < enabledEffectCount - 1 || finalToTexture) {
 				// NOTE: 次段のSRV入力に戻す既存BarrierをPlanへ残し、Ping-Pong切替の検証根拠にする。
 				plan.push_back(PostEffectResourceTransition{
 					ToResourceSlot(outputIndex),

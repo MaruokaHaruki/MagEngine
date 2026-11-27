@@ -340,7 +340,9 @@ namespace MagEngine {
             D3D12_SHADER_RESOURCE_VIEW_DESC view{}; view.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; view.Texture2D.MipLevels = 1;
             dxCore_->GetDevice()->CreateShaderResourceView(dxCore_->GetRenderTextureResource(i).Get(), &view, editorImageDescriptors_[i].cpuHandle);
         }
-        editorUiSystem_->SetSceneTexture([this] { return editorImageDescriptors_[dxCore_->GetRenderResourceIndex()].gpuHandle.ptr; });
+        // NOTE: ImGui の画面が BackBuffer を覆うため、画面効果の最終段も中間 RT へ書き、効果後の画像をビューポートに出す。
+        postEffectManager_->SetOutputToTexture(true);
+        editorUiSystem_->SetSceneTexture([this] { return editorImageDescriptors_[postEffectManager_->GetOutputIndex()].gpuHandle.ptr; });
 #endif
 		// ライトマネージャへラインマネージャポインタの受け渡し
 		lightManager_->SetLineManager(lineManager_.get());
@@ -622,11 +624,58 @@ namespace MagEngine {
 	}
 
 	///=============================================================================
+	///						シェーダー再読込
+	bool MagFramework::ReloadShaders(std::string &errors) {
+		// NOTE: 差し替える PSO を GPU が参照していないことを保証してから作り直す。
+		dxCore_->WaitForGpuIdle();
+		errors.clear();
+		const auto reload = [&errors](const char *name, auto &setup) {
+			try {
+				setup.ReloadPipeline();
+			} catch (const std::exception &exception) {
+				errors += std::string(name) + ": " + exception.what() + "\n";
+			}
+		};
+		reload("Sprite", *spriteSetup_);
+		reload("Object3d", *object3dSetup_);
+		reload("Particle", *particleSetup_);
+		reload("Skybox", *skyboxSetup_);
+		reload("Cloud", *cloudSetup_);
+		reload("Trail", *trailEffectSetup_);
+		reload("Line", lineManager_->GetLineSetup());
+		postEffectManager_->ReloadPipelines(errors);
+		if (!errors.empty()) { Logger::Log("Shader reload failed:\n" + errors, Logger::LogLevel::Error); }
+		return errors.empty();
+	}
+
+	///=============================================================================
 	///						ポストエフェクトのImGui描画
 	void MagFramework::DrawPostEffectImGui() {
 		// Windowの所有と表示状態はEditorUiSystemへ委譲し、ここではRendering設定だけを描画する。
 		// NOTE: 掛ける効果と順序はシーン文書が持つ。編集は制作画面の「画面効果」パネルで行う。
 		ImGui::Text("Active post effects: %zu", postEffectManager_->GetActiveEffectCount());
+
+#ifdef _DEBUG
+		//========================================
+		// シェーダー再読込
+		ImGui::SeparatorText("シェーダー");
+		if (ImGui::Button("シェーダー再読込")) {
+			std::string errors;
+			shaderReloadMessage_ = ReloadShaders(errors) ? "全シェーダーを再読込しました" : errors;
+		}
+		if (!shaderReloadMessage_.empty()) { ImGui::TextWrapped("%s", shaderReloadMessage_.c_str()); }
+
+		//========================================
+		// 描画パスの確認（実行順。PostProcess は止められない）
+		ImGui::SeparatorText("描画パス");
+		for (const RenderPassEntry &entry : renderer_.GetPasses()) {
+			bool enabled = entry.enabled;
+			const std::string label = std::format("{} / {} ({})##pass{}", ToString(entry.phase), ToString(entry.id), entry.order, static_cast<int>(entry.id));
+			ImGui::BeginDisabled(entry.phase == RenderPhase::PostProcess);
+			if (ImGui::Checkbox(label.c_str(), &enabled)) { renderer_.SetPassEnabled(entry.id, enabled); }
+			ImGui::EndDisabled();
+		}
+#endif // _DEBUG
 
 #ifdef _DEBUG
 		ImGui::Separator();

@@ -31,6 +31,10 @@ namespace MagEngine {
 		 */
 		void CommonDrawSetup();
 
+		/// @brief シェーダーを再コンパイルして PSO を作り直す（Debug の「シェーダー再読込」用）
+		/// @note GPU 待機後に呼ぶ。作成に失敗した PSO は差し替えず、例外で理由を返す。
+		void ReloadPipeline() { CreateGraphicsPipeline(); }
+
 		///--------------------------------------------------------------
 		///						 静的メンバ関数
 	private:

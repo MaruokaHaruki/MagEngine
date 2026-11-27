@@ -8,6 +8,7 @@
  *********************************************************************/
 #pragma once
 #include <chrono>
+#include <string>
 #include "engine/base/time/FrameTime.h"
 //========================================
 // NOTE: ReleaseではEditor UIを生成・描画しない。共有コードのImGuiリンクは残す。
@@ -89,6 +90,11 @@ namespace MagEngine {
 		/// @brief 作品専用の RenderPass を足す（RenderPassId::FirstCustom 以降の ID を使う）
 		/// @note 描画基盤の初期化中、組み込みパスの登録後・依存関係の構築前に 1 回だけ呼ばれる。EngineContext はまだ未構築。
 		virtual void RegisterApplicationRenderPasses(Renderer &renderer) { (void)renderer; }
+		/// @brief GPU 待機後、全 Setup と画面効果のシェーダーを再コンパイルして PSO を作り直す
+		/// @param errors 失敗した PSO ごとに 1 行追記する。失敗した PSO は直前のものを使い続ける
+		/// @return すべて成功したら true
+		/// @note 描画コマンドの記録前（Update 中）に呼ぶ。
+		bool ReloadShaders(std::string &errors);
 		/// @brief GPU完了後、Engineサービス破棄前に利用側を終了する
 		virtual void FinalizeApplication() {}
 
@@ -184,6 +190,7 @@ namespace MagEngine {
 		// マネージャ
 		// ポストエフェクトマネージャ
 		std::unique_ptr<PostEffectManager> postEffectManager_;
+		std::string shaderReloadMessage_; // 直近の「シェーダー再読込」の結果（Debug パネルの表示用）
 		// ライトマネージャ
 		std::unique_ptr<LightManager> lightManager_;
 		// トレイルエフェクトマネージャ

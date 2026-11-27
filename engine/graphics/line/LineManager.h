@@ -72,6 +72,9 @@ namespace MagEngine {
 		/// @brief 要求時だけLine診断を出力する
 		void ReportDiagnostics() const;
 
+		/// @brief 所有する LineSetup。LineManager の寿命まで有効（シェーダー再読込で PSO を作り直すため）
+		LineSetup &GetLineSetup() { return *lineSetup_; }
+
 		/// @brief ラインのクリア
 		void ClearLines();
 

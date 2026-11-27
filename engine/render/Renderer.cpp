@@ -361,6 +361,15 @@ namespace MagEngine {
 		renderPasses_.push_back(std::move(entry));
 	}
 
+	bool Renderer::SetPassEnabled(RenderPassId id, bool enabled) {
+		const auto found = std::find_if(renderPasses_.begin(), renderPasses_.end(), [&](const RenderPassEntry &entry) {
+			return entry.id == id;
+		});
+		if(found == renderPasses_.end() || found->phase == RenderPhase::PostProcess) { return false; }
+		found->enabled = enabled;
+		return true;
+	}
+
 	void Renderer::SortPasses() {
 		std::sort(renderPasses_.begin(), renderPasses_.end(), [](const RenderPassEntry &a, const RenderPassEntry &b) {
 			return std::tuple{a.phase, a.order, a.id} < std::tuple{b.phase, b.order, b.id};
