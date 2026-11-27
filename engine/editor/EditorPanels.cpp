@@ -304,81 +304,43 @@ namespace MagEngine {
 		}
 		object = FindObject(document, selected);
 		ImGui::SeparatorText("描画設定");
-		const char *types[]{"object3d", "sprite", "cloud"};
-		int typeIndex = object->typeId == "sprite" ? 1 : object->typeId == "cloud" ? 2 : 0;
+		//========================================
+		// 描画形式（登録順の型から選ぶ）
+		const auto &types = registry_.Ordered();
+		const auto *current = registry_.Find(object->typeId);
+		const auto typeLabel = [](const EditorTypeDescriptor &type) {
+			return type.displayName.empty() ? type.typeId.c_str() : type.displayName.c_str();
+		};
 		ImGui::BeginDisabled(session_.IsRunning());
-		if (ImGui::Combo("描画形式", &typeIndex, "3Dモデル\0画像 (Sprite)\0雲 (Cloud)\0")) {
-			FlushEdit();
-			auto candidate = document;
-			auto *record = FindObject(candidate, selected);
-			record->typeId = types[typeIndex];
-			record->settings = nlohmann::json::object();
-			Commit(std::move(candidate));
-			object = FindObject(document, selected);
+		if (ImGui::BeginCombo("描画形式", current ? typeLabel(*current) : object->typeId.c_str())) {
+			for (const auto *type : types) {
+				if (!ImGui::Selectable(typeLabel(*type), type == current) || type == current) { continue; }
+				FlushEdit();
+				auto candidate = document;
+				auto *record = FindObject(candidate, selected);
+				record->typeId = type->typeId;
+				record->settings = type->defaultSettings;
+				Commit(std::move(candidate));
+			}
+			ImGui::EndCombo();
 		}
 		ImGui::EndDisabled();
 
-		auto settings = object->settings;
-		bool settingsChanged = false;
-		if (object->typeId == "sprite") {
-			auto texture = settings.value("texture", std::string{});
-			if (ImGui::BeginCombo("画像", texture.empty() ? "未設定" : texture.c_str())) {
-				if (ImGui::Selectable("未設定", texture.empty())) { texture.clear(); settingsChanged = true; }
-				const auto root = root_ / "resources/texture";
-				std::error_code ec;
-				for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
-					if (!it->is_regular_file(ec)) { continue; }
-					const auto ext = it->path().extension().string();
-					if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".dds") { continue; }
-					const auto bytes = it->path().lexically_relative(root).generic_u8string();
-					const std::string name(bytes.begin(), bytes.end());
-					if (ImGui::Selectable(name.c_str(), name == texture)) { texture = name; settingsChanged = true; }
-				}
-				ImGui::EndCombo();
-			}
-			if (settingsChanged) { settings["texture"] = texture; }
-			int mode = settings.value("mode", 0);
-			if (ImGui::Combo("表示方式", &mode, "画面固定\0空間固定\0ビルボード\0")) { settings["mode"] = mode; settingsChanged = true; }
-			auto color = settings.value("color", std::array<float, 4>{1, 1, 1, 1});
-			if (ImGui::ColorEdit4("色と透明度", color.data())) { settings["color"] = color; settingsChanged = true; }
-			if (mode == 0) {
-				auto anchor = settings.value("anchor", std::array<float, 2>{0.5f, 0.5f});
-				auto offset = settings.value("offset", std::array<float, 2>{});
-				auto size = settings.value("screenSize", std::array<float, 2>{128, 128});
-				if (ImGui::SliderFloat2("画面アンカー", anchor.data(), 0, 1)) { settings["anchor"] = anchor; settingsChanged = true; }
-				if (ImGui::DragFloat2("オフセット (px)", offset.data(), 1)) { settings["offset"] = offset; settingsChanged = true; }
-				if (ImGui::DragFloat2("大きさ (px)", size.data(), 1, 1, 8192, "%.0f", ImGuiSliderFlags_AlwaysClamp)) { settings["screenSize"] = size; settingsChanged = true; }
-			} else {
-				const auto parent = settings.value("parent", EditorObjectId{0});
-				const auto *target = FindObject(document, parent);
-				if (ImGui::BeginCombo("親", target ? target->name.c_str() : "なし")) {
-					if (ImGui::Selectable("なし", !parent)) { settings.erase("parent"); settingsChanged = true; }
-					for (const auto &record : document.objects) {
-						if (record.id == selected || (session_.IsRunning() && !FindObject(document_, record.id))) { continue; }
-						const auto label = record.name + "##parent" + std::to_string(record.id);
-						if (ImGui::Selectable(label.c_str(), record.id == parent)) { settings["parent"] = record.id; settingsChanged = true; }
-					}
-					ImGui::EndCombo();
-				}
-			}
-		} else if (object->typeId == "cloud") {
-			auto size = settings.value("size", std::array<float, 3>{20, 5, 20});
-			float density = settings.value("density", 4.0f), speed = settings.value("speed", 0.01f);
-			if (ImGui::DragFloat3("雲の大きさ", size.data(), 0.5f, 0.01f, 5000, "%.2f", ImGuiSliderFlags_AlwaysClamp)) { settings["size"] = size; settingsChanged = true; }
-			if (ImGui::DragFloat("密度", &density, 0.05f, 0, 100, "%.2f", ImGuiSliderFlags_AlwaysClamp)) { settings["density"] = density; settingsChanged = true; }
-			if (ImGui::DragFloat("動く速度", &speed, 0.01f)) { settings["speed"] = speed; settingsChanged = true; }
-		}
-		if (settingsChanged) {
-			FlushEdit();
-			auto candidate = document;
-			FindObject(candidate, selected)->settings = std::move(settings);
-			Commit(std::move(candidate));
-		}
+		//========================================
+		// 型固有の設定（記述子の UI が候補を変更したら 1 操作として確定する）
 		object = FindObject(document, selected);
-		if (object->typeId != "object3d") { return; }
-		ImGui::TextWrapped("モデル: %s", object->modelPath.empty() ? "未設定（空オブジェクト）" : object->modelPath.c_str());
-		ImGui::TextWrapped("下の資産一覧でモデルを選択すると、この対象へ設定します。");
-		if (const auto *type = registry_.Find(object->typeId); type && type->drawSettings) { auto candidate = document; if (type->drawSettings(*FindObject(candidate, selected))) { Commit(std::move(candidate)); } }
+		current = registry_.Find(object->typeId);
+		if (!current || !current->drawSettings) { return; }
+		auto edited = *object;
+		const EditorSettingsContext context{document, document_, session_.IsRunning()};
+		if (!current->drawSettings(edited, context)) { return; }
+		// 進行中の姿勢操作を先に確定し、その結果へ型の設定だけを重ねる。
+		FlushEdit();
+		auto candidate = document;
+		auto *record = FindObject(candidate, selected);
+		record->settings = std::move(edited.settings);
+		record->modelPath = std::move(edited.modelPath);
+		Commit(std::move(candidate));
 	}
 	void EditorPanels::DrawAssets() {
 		//========================================

@@ -105,39 +105,20 @@ namespace MagEngine {
 				return false;
 			}
 		}
+		// NOTE: 型固有の値は EditorTypeDescriptor::validate が見る。ここでは配置をまたぐ親参照だけを検査する
+		//       （画像の親子は SceneTransform・World・描画が共有する文書全体の契約のため）。
 		try {
 			for (const auto &object : document.objects) {
-				if (object.typeId == "sprite") {
-					const auto &s = object.settings;
-					const auto vectorValid = [](const auto &values, auto predicate) {
-						return std::all_of(values.begin(), values.end(), predicate);
-					};
-					const int mode = s.value("mode", 0);
-					const auto unit = [](float value) { return value >= 0 && value <= 1; };
-					if (mode < 0 || mode > 2 ||
-						!vectorValid(s.value("anchor", std::array<float, 2>{}), unit) ||
-						!vectorValid(s.value("color", std::array<float, 4>{1, 1, 1, 1}), unit) ||
-						!vectorValid(s.value("screenSize", std::array<float, 2>{128, 128}), [](float v) { return std::isfinite(v) && v > 0; }) ||
-						!vectorValid(s.value("offset", std::array<float, 2>{}), [](float v) { return std::isfinite(v); })) {
-						error = object.name + ": 画像設定が不正です"; return false;
+				if (object.typeId != "sprite") { continue; }
+				std::unordered_set<EditorObjectId> chain{object.id};
+				auto parent = object.settings.value("parent", EditorObjectId{0});
+				while (checkReferences && parent) {
+					const auto *target = FindObject(document, parent);
+					if (!target || !chain.insert(parent).second) {
+						error = object.name + ": 画像の親が存在しないか循環しています";
+						return false;
 					}
-					std::unordered_set<EditorObjectId> chain{object.id};
-					auto parent = s.value("parent", EditorObjectId{0});
-					while (checkReferences && parent) {
-						const auto *target = FindObject(document, parent);
-						if (!target || !chain.insert(parent).second) {
-							error = object.name + ": 画像の親が存在しないか循環しています"; return false;
-						}
-						parent = target->typeId == "sprite" ? target->settings.value("parent", EditorObjectId{0}) : 0;
-					}
-				} else if (object.typeId == "cloud") {
-					const auto &s = object.settings;
-					const auto size = s.value("size", std::array<float, 3>{20, 5, 20});
-					const float density = s.value("density", 4.0f), speed = s.value("speed", 0.01f);
-					if (!std::all_of(size.begin(), size.end(), [](float v) { return std::isfinite(v) && v > 0; }) ||
-						!std::isfinite(density) || density < 0 || !std::isfinite(speed)) {
-						error = object.name + ": 雲の設定が不正です"; return false;
-					}
+					parent = target->typeId == "sprite" ? target->settings.value("parent", EditorObjectId{0}) : 0;
 				}
 			}
 		} catch (const std::exception &e) {

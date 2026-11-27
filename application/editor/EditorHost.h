@@ -30,7 +30,12 @@ namespace MagEngine {
 			/// @brief 保存パスに応じたゲームシーンを再生ごとに生成する。
 		using SceneFactory = std::function<std::unique_ptr<Scene>(const std::filesystem::path &)>;
 		void SetSceneFactory(SceneFactory factory);
+		/// @brief 作品専用の配置型を登録する関数。同梱の型の後、最初の文書を開く前に呼ばれる。
+		using TypeRegistration = std::function<void(EditorTypeRegistry &, const EngineContext &)>;
+		/// @note Initialize より前に設定する。
+		void SetTypeRegistration(TypeRegistration registration) { typeRegistration_ = std::move(registration); }
 	private:
+		TypeRegistration typeRegistration_;
 		bool StartRuntime();
 		void StopRuntime();
 		SceneFactory sceneFactory_;

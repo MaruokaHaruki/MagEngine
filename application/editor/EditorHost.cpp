@@ -11,10 +11,9 @@
 #include "EditorUiSystem.h"
 #include "LineManager.h"
 #include "Input.h"
-#include "Sprite.h"
-#include "Cloud.h"
 #include "WinApp.h"
 #include "PostEffectManager.h"
+#include "engine/editor/types/BuiltinEditorTypes.h"
 #include <cmath>
 #ifdef _DEBUG
 #include "imgui.h"
@@ -27,133 +26,15 @@
 #pragma comment(lib, "comdlg32.lib")
 
 namespace MagEngine {
-	namespace {
-		///=============================================================================
-		/// Object3dを制作型の契約へ接続する。描画方式自体は変更しない
-		std::string ModelName(const std::string &modelPath) {
-			const auto path = std::filesystem::path(std::u8string(modelPath.begin(), modelPath.end()));
-			if (path.empty() || *path.begin() != "model") { throw std::runtime_error("モデルは resources/model 内に指定してください"); }
-			const auto encoded = path.lexically_relative("model").generic_u8string();
-			return {encoded.begin(), encoded.end()};
-		}
-
-		EditorBounds ModelBounds(const Model &model) {
-			const auto &vertices = model.GetModelData().vertices;
-			if (vertices.empty()) { return {}; }
-			const auto &first = vertices.front().position;
-			EditorBounds bounds{{first.x, first.y, first.z}, {first.x, first.y, first.z}};
-			for (const auto &vertex : vertices) {
-				bounds.min.x = (std::min)(bounds.min.x, vertex.position.x); bounds.min.y = (std::min)(bounds.min.y, vertex.position.y); bounds.min.z = (std::min)(bounds.min.z, vertex.position.z);
-				bounds.max.x = (std::max)(bounds.max.x, vertex.position.x); bounds.max.y = (std::max)(bounds.max.y, vertex.position.y); bounds.max.z = (std::max)(bounds.max.z, vertex.position.z);
-			}
-			return bounds;
-		}
-
-		/// @brief 配置された画像を所有し、空間画像と画面画像の設定を描画へ反映する。
-		class SpriteEditorInstance final : public EditorRenderable {
-		public:
-			SpriteEditorInstance(const EngineContext &context, const EditorObjectRecord &record) : context_(context) {
-				const auto texture = record.settings.value("texture", std::string{});
-				if (texture.empty()) { return; }
-				sprite_ = std::make_unique<Sprite>();
-				sprite_->Initialize(context.spriteSetup, texture);
-				sprite_->SetAnchorPoint({0.5f, 0.5f});
-			}
-
-			void Update(const EditorObjectRecord &record, const EditorDocument &document, Camera &camera, const FrameTime &) override {
-				if (!sprite_) { return; }
-				const auto &settings = record.settings;
-				const auto rgba = settings.value("color", std::array<float, 4>{1, 1, 1, 1});
-				sprite_->SetColor({rgba[0], rgba[1], rgba[2], rgba[3]});
-				const int mode = settings.value("mode", 0);
-				if (mode == 0) {
-					const auto &window = context_.graphics->GetWinApp();
-					const MagMath::Vector2 canvasSize{static_cast<float>(window.GetWindowWidth()), static_cast<float>(window.GetWindowHeight())};
-					const auto rect = GetScreenSpriteRect(record, canvasSize, {0, 0, canvasSize.x, canvasSize.y});
-					sprite_->SetRenderMode(SpriteRenderMode::Ui);
-					sprite_->SetPosition({rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f});
-					sprite_->SetSize({rect.width, rect.height});
-					sprite_->Update();
-					return;
-				}
-				sprite_->SetRenderMode(SpriteRenderMode::World);
-				sprite_->UpdateWorld(GetSpatialSpriteWorld(record, document, camera.GetWorldMatrix()), camera.GetViewProjectionMatrix());
-			}
-
-			void RegisterRenderables(RenderWorld &world) override { if (sprite_) { sprite_->RegisterRenderables(world); } }
-			EditorBounds GetBounds() const override { return {{-0.5f, -0.5f, -0.01f}, {0.5f, 0.5f, 0.01f}}; }
-		private:
-			const EngineContext &context_;
-			std::unique_ptr<Sprite> sprite_;
-		};
-
-		/// @brief 配置された雲の描画実体を所有し、文書側の姿勢と設定を毎フレーム反映する。
-		class CloudEditorInstance final : public EditorRenderable {
-		public:
-			explicit CloudEditorInstance(const EngineContext &context) { cloud_.Initialize(context.cloudSetup); }
-
-			void Update(const EditorObjectRecord &record, const EditorDocument &, Camera &camera, const FrameTime &time) override {
-				const auto size = record.settings.value("size", std::array<float, 3>{20, 5, 20});
-				const auto &scale = record.transform.scale;
-				cloud_.SetPosition(record.transform.translate);
-				cloud_.SetSize({size[0] * scale.x, size[1] * scale.y, size[2] * scale.z});
-				auto &params = cloud_.GetMutableParams();
-				params.density = record.settings.value("density", 4.0f);
-				params.noiseSpeed = record.settings.value("speed", 0.01f);
-				cloud_.Update(camera, time.unscaledDeltaTime);
-			}
-
-			void RegisterRenderables(RenderWorld &world) override { cloud_.RegisterRenderables(world); }
-			EditorBounds GetBounds() const override { return {}; }
-		private:
-			Cloud cloud_;
-		};
-
-		bool SameRenderAsset(const EditorObjectRecord &left, const EditorObjectRecord &right) {
-			return left.typeId == right.typeId && left.modelPath == right.modelPath &&
-				(left.typeId != "sprite" || left.settings.value("texture", std::string{}) == right.settings.value("texture", std::string{}));
-		}
-
-		/// @brief 配置されたモデルの描画実体と選択用境界を保持する。
-		class Object3dEditorInstance final : public EditorRenderable {
-		public:
-			Object3dEditorInstance(const EngineContext &context, const EditorObjectRecord &record) {
-				if (record.modelPath.empty()) { return; }
-				const auto name = ModelName(record.modelPath);
-				context.modelManager->LoadModel(name); const auto *model = context.modelManager->FindModel(name);
-				if (!model) { throw std::runtime_error("モデルの登録に失敗しました"); }
-				object_ = std::make_unique<Object3d>(); object_->Initialize(context.object3dSetup); object_->SetModel(name);
-				bounds_ = ModelBounds(*model);
-			}
-
-			void Update(const EditorObjectRecord &record, const EditorDocument &, Camera &camera, const FrameTime &) override { if (object_) { object_->SetTransform(record.transform); object_->SetCamera(&camera); object_->Update(); } }
-			void RegisterRenderables(RenderWorld &world) override { if (object_) { object_->RegisterRenderables(world); } }
-			EditorBounds GetBounds() const override { return bounds_; }
-		private:
-			std::unique_ptr<Object3d> object_;
-			EditorBounds bounds_;
-		};
-	}
 	///=============================================================================
 	/// 初期化と型の接続
 	void EditorHost::Initialize(const EngineContext &context, const EditorLaunchOptions &options) {
 		context_ = &context; options_ = options;
 		store_ = std::make_unique<EditorDocumentStore>(options.projectRoot, &registry_, &context.postEffects->GetRegistry());
 		panels_ = std::make_unique<EditorPanels>(document_, saved_, history_, session_, registry_, options.projectRoot, &context.postEffects->GetRegistry());
-		EditorTypeDescriptor type; type.typeId = "object3d"; type.getBounds = [this](const auto &record) { return Bounds(record); };
-		type.validate = [](const auto &record, std::string &error) {
-			if (!record.settings.empty()) { error = record.name + ": 初期版Object3dの設定はTransform・モデル・表示に限定します"; return false; } return true;
-		};
-		type.create = [this](const auto &record) { return std::make_unique<Object3dEditorInstance>(*context_, record); };
-		registry_.Register(std::move(type));
-
-		EditorTypeDescriptor sprite; sprite.typeId = "sprite";
-		sprite.create = [this](const auto &record) { return std::make_unique<SpriteEditorInstance>(*context_, record); };
-		registry_.Register(std::move(sprite));
-
-		EditorTypeDescriptor cloud; cloud.typeId = "cloud";
-		cloud.create = [this](const auto &) { return std::make_unique<CloudEditorInstance>(*context_); };
-		registry_.Register(std::move(cloud));
+		// NOTE: 同梱の型を先に登録し、作品側の型を後から足す（同じ ID は先勝ちで拒否される）。
+		if (!RegisterBuiltinEditorTypes(registry_, context, options.projectRoot)) { throw std::runtime_error("同梱の配置型を登録できません"); }
+		if (typeRegistration_) { typeRegistration_(registry_, context); }
 		if (!options.scene.empty() && !OpenScene(options.projectRoot / options.scene) && !options.editor) {
 			throw std::runtime_error(panels_->error);
 		}
@@ -210,11 +91,8 @@ namespace MagEngine {
 		}
 	}
 	EditorBounds EditorHost::Bounds(const EditorObjectRecord &record) const {
-		if (record.typeId == "cloud") {
-			const auto size = record.settings.value("size", std::array<float, 3>{20, 5, 20});
-			const MagMath::Vector3 half{size[0] * 0.5f, size[1] * 0.5f, size[2] * 0.5f};
-			return {-half, half};
-		}
+		// NOTE: 設定から決まる境界は記述子、読み込んだ資産から決まる境界は描画実体が持つ。
+		if (const auto *type = registry_.Find(record.typeId); type && type->getBounds) { return type->getBounds(record); }
 		const auto found = bounds_.find(record.id); return found == bounds_.end() ? EditorBounds{} : found->second;
 	}
 	bool EditorHost::ApplyDocument(const EditorDocument &document, std::string &error) {
@@ -223,7 +101,7 @@ namespace MagEngine {
 			bool sameModels = hasApplied_ && document.objects.size() == applied_.objects.size();
 			for (const auto &record : document.objects) {
 				const auto *previous = FindObject(applied_, record.id);
-				if (!previous || !SameRenderAsset(*previous, record)) { sameModels = false; }
+				if (!previous || registry_.NeedsRecreate(*previous, record)) { sameModels = false; }
 			}
 			if (sameModels) {
 				applied_ = document; error.clear(); return true;
@@ -237,7 +115,7 @@ namespace MagEngine {
 				const auto *type = registry_.Find(record.typeId);
 				if (!type) { error = record.typeId + ": 型が未登録です"; return false; }
 				const auto *previous = hasApplied_ ? FindObject(applied_, record.id) : nullptr;
-				if (previous && SameRenderAsset(*previous, record)) {
+				if (previous && !registry_.NeedsRecreate(*previous, record)) {
 					bounds.emplace(record.id, bounds_.at(record.id));
 					retained.push_back(record.id);
 					continue;
@@ -265,7 +143,8 @@ namespace MagEngine {
 		// 外部登録型は独自の姿勢制約を持てるため、通常の検証を通す。
 		for (size_t index = 0; index < document.objects.size(); ++index) {
 			const auto &record = document.objects[index];
-			if ((record.typeId != "object3d" && record.typeId != "sprite" && record.typeId != "cloud") ||
+			const auto *type = registry_.Find(record.typeId);
+			if (!type || !type->transformOnlyUpdate ||
 				!EqualObjectConfiguration(record, applied_.objects[index]) || !IsValidEditorTransform(record.transform)) {
 				return false;
 			}
@@ -445,11 +324,7 @@ namespace MagEngine {
 				[this, cache = std::map<std::string, EditorBounds>{}](const EditorObjectRecord &record) mutable {
 					auto found = cache.find(record.modelPath);
 					if (found == cache.end()) {
-						const auto name = ModelName(record.modelPath);
-						context_->modelManager->LoadModel(name);
-						const auto *model = context_->modelManager->FindModel(name);
-						if (!model) { throw std::runtime_error("当たり判定用のモデルを読み込めません"); }
-						found = cache.emplace(record.modelPath, ModelBounds(*model)).first;
+						found = cache.emplace(record.modelPath, LoadModelBounds(*context_, record.modelPath)).first;
 					}
 					const auto &bounds = found->second;
 					const auto size = bounds.max - bounds.min;

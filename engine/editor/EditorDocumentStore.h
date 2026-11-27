@@ -44,4 +44,7 @@ namespace MagEngine {
 		};
 		std::map<std::filesystem::path, KnownFile> knownFiles_;
 	};
+
+	/// @brief path が root の内側にあるか（シンボリックリンク等を解決した実体で比べる）。型別の資産検査で使う
+	bool IsWithinDirectory(const std::filesystem::path &root, const std::filesystem::path &path);
 }

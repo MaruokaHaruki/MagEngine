@@ -11,6 +11,7 @@
 #include "engine/editor/EditorDocumentStore.h"
 #include "engine/editor/EditorPlaySession.h"
 #include "engine/render/post_effect/PostEffectManager.h"
+#include "engine/editor/types/BuiltinEditorTypes.h"
 #include "engine/graphics/object3d/Object3d.h"
 #include "engine/render/resource/model/ModelManager.h"
 #include "application/scene/GameScene.h"
@@ -392,6 +393,56 @@ namespace {
 	}
 
 	///=============================================================================
+	/// 同梱の配置型：登録順・型別の検証・実体の再生成判定が記述子だけで決まる
+	void VerifyBuiltinEditorTypes() {
+		using namespace MagEngine;
+		const auto root = std::filesystem::current_path();
+		// NOTE: 検証と再生成判定は描画基盤を使わないため、空のコンテキストで記述子を作る（create は呼ばない）。
+		const EngineContext context{};
+		EditorTypeRegistry registry;
+		Require(RegisterBuiltinEditorTypes(registry, context, root), "Cannot register built-in editor types");
+		const auto &ordered = registry.Ordered();
+		Require(ordered.size() == 3 && ordered[0]->typeId == "object3d" && ordered[1]->typeId == "sprite" && ordered[2]->typeId == "cloud",
+			"Built-in editor types are not listed in registration order");
+		Require(!registry.Register(CreateCloudEditorType(context)), "Duplicate editor type was accepted");
+
+		//========================================
+		// 型別の検証は保存・読込と同じ ValidateAssets 経路で効く
+		EditorDocumentStore store(root, &registry);
+		const auto validates = [&](std::string typeId, nlohmann::json settings) {
+			EditorDocument document;
+			EditorObjectRecord record;
+			record.typeId = std::move(typeId);
+			record.settings = std::move(settings);
+			AddObject(document, std::move(record));
+			std::string error;
+			return store.ValidateAssets(document, error);
+		};
+		Require(validates("sprite", {{"texture", "RegressionValid.bmp"}, {"mode", 2}}), "Valid sprite was rejected");
+		Require(!validates("sprite", {{"mode", 3}}), "Sprite display mode out of range was accepted");
+		Require(!validates("sprite", {{"mode", "screen"}}), "Sprite mode with the wrong JSON type was accepted");
+		Require(!validates("sprite", {{"texture", "../model/Bullet.obj"}}), "Sprite texture outside the texture folder was accepted");
+		Require(!validates("cloud", {{"density", -1.0f}}), "Negative cloud density was accepted");
+		Require(!validates("object3d", {{"unexpected", 1}}), "Object3d settings were accepted");
+		Require(!validates("unknown", nlohmann::json::object()), "Unregistered type was accepted");
+
+		//========================================
+		// 実体の再生成は読み込む資産が変わったときだけ
+		EditorObjectRecord before;
+		before.typeId = "sprite";
+		before.settings = {{"texture", "a.png"}};
+		auto moved = before;
+		moved.transform.translate.x = 3;
+		moved.settings["mode"] = 1;
+		auto retextured = before;
+		retextured.settings["texture"] = "b.png";
+		Require(!registry.NeedsRecreate(before, moved), "Sprite was recreated for a non-asset change");
+		Require(registry.NeedsRecreate(before, retextured), "Sprite texture change did not recreate the instance");
+		const auto bounds = registry.Find("cloud")->getBounds(EditorObjectRecord{.typeId = "cloud", .settings = {{"size", {4, 2, 6}}}});
+		Require(bounds.max.x == 2 && bounds.min.z == -3, "Cloud bounds did not follow its settings");
+	}
+
+	///=============================================================================
 	/// 画面効果の保存・再読込と、登録簿による拒否
 	void VerifyPostEffectDocument() {
 		using namespace MagEngine;
@@ -480,6 +531,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		VerifyFixedMotion();
 		VerifyLegacyImport();
 		VerifySceneSaveConflict();
+		VerifyBuiltinEditorTypes();
 		VerifyPostEffectDocument();
 		Require(MagEngine::EditorInputTests::VerifySimulationInput(), "Input was lost before a tick or repeated across ticks");
 		VerifyProductionScene();

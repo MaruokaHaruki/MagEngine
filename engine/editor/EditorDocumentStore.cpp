@@ -152,20 +152,7 @@ namespace MagEngine {
 			const auto *type = registry_ ? registry_->Find(object.typeId) : nullptr;
 			if ((registry_ && !type) || (!registry_ && object.typeId != "object3d")) { error = object.name + ": 未対応の型です"; return false; }
 			if (type && type->validate && !type->validate(object, error)) { return false; }
-			if (object.typeId == "sprite") {
-				if (const auto it = object.settings.find("texture"); it != object.settings.end()) {
-					if (!it->is_string()) { error = object.name + ": 画像パスが不正です"; return false; }
-					const auto utf8 = it->get<std::string>();
-					if (!utf8.empty()) {
-						const auto relative = std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
-						const auto root = root_ / "resources/texture";
-						const auto asset = root / relative;
-						if (relative.is_absolute() || !Within(root, asset) || !std::filesystem::is_regular_file(asset)) {
-							error = object.name + ": 画像が存在しないかテクスチャフォルダー外です"; return false;
-						}
-					}
-				}
-			}
+			// NOTE: モデルは配置レコード共通の modelPath なので、型の記述子ではなくここで制作ルートとの関係を検査する。
 			if (object.typeId != "object3d" || object.modelPath.empty()) { continue; } // EMPTYはモデルを持たない
 			const auto relative = std::filesystem::path(std::u8string(object.modelPath.begin(), object.modelPath.end()));
 			const auto asset = root_ / "resources" / relative;
@@ -307,5 +294,9 @@ namespace MagEngine {
 			knownFiles_[std::filesystem::weakly_canonical(path)] = {bytes, true};
 			document = std::move(candidate); error.clear(); return true;
 		} catch (const std::exception &e) { error = e.what(); return false; }
+	}
+
+	bool IsWithinDirectory(const std::filesystem::path &root, const std::filesystem::path &path) {
+		return Within(root, path);
 	}
 }
