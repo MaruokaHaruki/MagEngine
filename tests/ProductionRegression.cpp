@@ -13,6 +13,7 @@
 #include "engine/graphics/object3d/Object3d.h"
 #include "engine/render/resource/model/ModelManager.h"
 #include "application/scene/GameScene.h"
+#include "application/editor/EditorHost.h"
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -126,6 +127,23 @@ namespace {
 			Logger::Log(std::format("Texture upload buffers before submission: {} ({} logical bytes)", count, bytes));
 			sprite_ = std::make_unique<MagEngine::Sprite>();
 			sprite_->Initialize(spriteSetup_.get(), "RegressionMissing.bmp");
+			MagEngine::EditorLaunchOptions options;
+			options.projectRoot = std::filesystem::current_path();
+			sceneHost_.Initialize(engineContext_, options);
+			initializedSceneHost_ = true;
+			ApplySpriteScene("RegressionMissing.bmp");
+		}
+
+		///=============================================================================
+		/// 配置文書の切替経路を使い、古い描画実体を差し替える
+		void ApplySpriteScene(const char *texture) {
+			MagEngine::EditorDocument document;
+			MagEngine::EditorObjectRecord record;
+			record.typeId = "sprite";
+			record.settings = {{"texture", texture}};
+			MagEngine::AddObject(document, std::move(record));
+			std::string error;
+			if (!sceneHost_.ApplyDocument(document, error)) { throw std::runtime_error(error); }
 		}
 
 		void UpdateApplication(const FrameTime &) override {
@@ -151,9 +169,20 @@ namespace {
 				Logger::Log(std::format("Runtime texture upload buffers before submission: {} ({} logical bytes)", count, bytes));
 				sprite_->SetTexture("RegressionRuntime0.bmp");
 			}
+			if (frames_ == 2) {
+				const auto source = std::filesystem::path("resources/texture/RegressionValid.bmp");
+				std::filesystem::copy_file(source, source.parent_path() / "RegressionScene.bmp");
+				ApplySpriteScene("RegressionScene.bmp");
+				const auto [count, bytes] = MagEngine::TextureUploadTests::RetainedUploads(*dxCore_);
+				Require(count == 1 && bytes > 0, "Scene replacement released an unsubmitted upload");
+			}
+			if (frames_ == 3) {
+				Require(textureManager_->GetSrvHandleGPU("RegressionScene.bmp").ptr != 0,
+					"Scene replacement texture did not survive its fence");
+			}
 			modelObject_.Update();
 			sprite_->Update();
-			isEndRequest_ = ++frames_ == 3;
+			isEndRequest_ = ++frames_ == 4;
 			if (!isEndRequest_) { return; }
 			auto &textures = *textureManager_;
 			auto &allocator = dxCore_->GetResourceAllocator();
@@ -168,13 +197,19 @@ namespace {
 		void RegisterApplicationRenderables(MagEngine::RenderWorld &renderWorld) override {
 			modelObject_.RegisterRenderables(renderWorld);
 			sprite_->RegisterRenderables(renderWorld);
+			sceneHost_.RegisterRenderables(renderWorld);
 		}
 
 		MagEngine::Object3d modelObject_;
 
-		void FinalizeApplication() override { sprite_.reset(); }
+		void FinalizeApplication() override {
+			if (initializedSceneHost_) { sceneHost_.Finalize(); }
+			sprite_.reset();
+		}
 
 		std::unique_ptr<MagEngine::Sprite> sprite_;
+		MagEngine::EditorHost sceneHost_;
+		bool initializedSceneHost_ = false;
 		int frames_ = 0;
 	};
 

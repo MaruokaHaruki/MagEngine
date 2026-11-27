@@ -303,7 +303,7 @@ namespace MagEngine {
         Microsoft::WRL::ComPtr<ID3D12Resource> directionalLightBuffer_;
         // 点光源
         Microsoft::WRL::ComPtr<ID3D12Resource> pointLightBuffer_;
-        // TODO:スポットライト
+        // スポットライト
         Microsoft::WRL::ComPtr<ID3D12Resource> spotLightBuffer_;
         //========================================
         // バッファリソース内のデータを指すポインタ
@@ -315,7 +315,7 @@ namespace MagEngine {
         MagMath::DirectionalLight* directionalLightData_ = nullptr;
         // 点光源
         MagMath::PointLight* pointLightData_ = nullptr;
-        // TODO:スポットライト
+        // スポットライト
         MagMath::SpotLight* spotLightData_ = nullptr;
         //========================================
         // Transform

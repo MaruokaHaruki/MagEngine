@@ -33,5 +33,7 @@ foreach ($config in $Configuration) {
         Get-Content -LiteralPath $log -Tail 20
         throw "Regression failed ($config), exit $($process.ExitCode). Fixture: $fixture"
     }
-    Write-Output "Production regression PASS ($config). Fixture: $fixture"
+    # 失敗時の調査用にだけ残す。合格した検証データは毎回削除して蓄積させない。
+    Remove-Item -LiteralPath $fixture -Recurse -Force
+    Write-Output "Production regression PASS ($config)"
 }

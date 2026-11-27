@@ -74,6 +74,7 @@ namespace MagEngine {
 		std::filesystem::path root_;
 		std::vector<std::string> assets_;
 		std::string search_;
+		std::string modelSearch_; // 資産パネルのモデル検索欄。パネルの寿命と同じ
 		EditorObjectId tagInputObject_ = 0;
 		char tagInput_[128]{};
 		EditorDocument editStart_;

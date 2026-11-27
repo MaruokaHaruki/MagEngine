@@ -11,10 +11,12 @@
 
 ## 改修前に読む文書
 
-- [現在の制作目標と着手順](docs/MagEngine/Production_Goal.md)
-- [コーディングルール](docs/MagEngine/MagEngine_02_コーディングルール.md)
-- [改修仕様](docs/MagEngine/MagEngine_03_改修仕様.md)
-- [既存のコメント詳細規約](docs/COMMENT_RULES_FOR_CODEX.md)
+- [現在の制作目標と着手順](docs/README.md)
+- [現状と課題](docs/01_現状と課題.md)
+- [開発ルール](docs/02_開発ルール.md)
+- [コーディング規格（命名・整形・コメント）](docs/06_コーディング規格.md)
+- [実装仕様](docs/03_実装仕様.md)
+- [検証と記録](docs/05_検証と記録.md)
 
 ## 必須事項
 

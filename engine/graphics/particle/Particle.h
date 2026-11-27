@@ -358,7 +358,7 @@ namespace MagEngine {
 		float fadeInRatio_ = 0.1f;						 // フェードイン比率
 		float fadeOutRatio_ = 0.7f;						 // フェードアウト比率
 
-		// TODO:設定しているテクスチャサイズを使うかどうかを変更できるようにする
+		// 次に作るグループの表示サイズ（ピクセル）。どちらかの成分が 0 以下なら画像の実サイズを使う
 		MagMath::Vector2 customTextureSize = {100.0f, 100.0f};
 
 		// パーティクルの形状 (グループごとに設定するため、クラスメンバからは削除)

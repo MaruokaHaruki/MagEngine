@@ -377,18 +377,37 @@ namespace MagEngine {
 		if (const auto *type = registry_.Find(object->typeId); type && type->drawSettings) { auto candidate = document; if (type->drawSettings(*FindObject(candidate, selected))) { Commit(std::move(candidate)); } }
 	}
 	void EditorPanels::DrawAssets() {
+		//========================================
+		// モデル一覧の収集
 		if (assets_.empty() || ImGui::Button("資産一覧を更新")) {
-			assets_.clear(); std::error_code ec;
+			assets_.clear();
+			std::error_code ec;
 			for (std::filesystem::recursive_directory_iterator it(root_ / "resources/model", ec), end; !ec && it != end; it.increment(ec)) {
-				if (it->is_regular_file(ec)) { const auto extension = it->path().extension().string(); if (extension == ".obj" || extension == ".gltf" || extension == ".glb") { const auto value = it->path().lexically_relative(root_ / "resources").generic_u8string(); assets_.emplace_back(value.begin(), value.end()); } }
+				if (!it->is_regular_file(ec)) { continue; }
+				const auto extension = it->path().extension().string();
+				if (extension != ".obj" && extension != ".gltf" && extension != ".glb") { continue; }
+				const auto value = it->path().lexically_relative(root_ / "resources").generic_u8string();
+				assets_.emplace_back(value.begin(), value.end());
 			}
 			std::sort(assets_.begin(), assets_.end());
 		}
 		if (!error.empty()) { ImGui::TextWrapped("%s", error.c_str()); }
-		static char filter[256]{}; ImGui::TextUnformatted("モデル検索"); ImGui::SetNextItemWidth(-1); ImGui::InputText("##modelSearch", filter, sizeof(filter));
+
+		//========================================
+		// 検索と選択中オブジェクトへのモデル設定
+		Text("モデル検索", modelSearch_);
+		// NOTE: Commit で文書が置き換わるため、ポインターは保持せず判定結果だけを使う。
+		const auto *target = selected ? FindObject(ActiveDocument(), selected) : nullptr;
+		const bool canAssign = target && target->typeId == "object3d";
 		for (const auto &asset : assets_) {
-			if (asset.find(filter) == std::string::npos) { continue; }
-			if (ImGui::Selectable(asset.c_str()) && selected && FindObject(ActiveDocument(), selected) && FindObject(ActiveDocument(), selected)->typeId == "object3d") { FlushEdit(); auto candidate = ActiveDocument(); if (auto *object = FindObject(candidate, selected)) { object->modelPath = asset; Commit(std::move(candidate)); } }
+			if (asset.find(modelSearch_) == std::string::npos) { continue; }
+			if (!ImGui::Selectable(asset.c_str()) || !canAssign) { continue; }
+			FlushEdit();
+			auto candidate = ActiveDocument();
+			if (auto *object = FindObject(candidate, selected)) {
+				object->modelPath = asset;
+				Commit(std::move(candidate));
+			}
 		}
 	}
 	///=============================================================================

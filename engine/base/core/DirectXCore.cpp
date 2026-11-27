@@ -26,7 +26,6 @@
 namespace MagEngine {
 ///=============================================================================
 ///						描画前処理
-// TODO:ループ内の前処理後処理を作成
 	void DirectXCore::BeginPresentRenderTarget() {
 		/// バックバッファの決定
 		SettleCommandList();
@@ -290,8 +289,18 @@ namespace MagEngine {
 			}
 			useAdapter_ = nullptr; // ソフトウェアアダプタの場合は見なかったことにできる
 		}
-		// 適切なアダプタが見つからなかったので起動不可
-		assert(useAdapter_ != nullptr);
+		if (useAdapter_) { return; }
+
+		//=======================================
+		// ハードウェアアダプタがない場合の代替
+		// NOTE: GPU のない CI ランナーや仮想環境でも起動できるよう、WARP を最後の候補にする。
+		hr_ = dxgiFactory_->EnumWarpAdapter(IID_PPV_ARGS(&useAdapter_));
+		if (FAILED(hr_)) {
+			throw std::runtime_error(std::format("No hardware adapter and EnumWarpAdapter failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
+		}
+		hr_ = useAdapter_->GetDesc3(&adapterDesc_);
+		if (FAILED(hr_)) throw std::runtime_error(std::format("IDXGIAdapter4::GetDesc3 failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
+		Logger::Log(WstringUtility::ConvertString(std::format(L"Use Adapter (WARP);{}", adapterDesc_.Description)), Logger::LogLevel::Warning);
 	}
 
 	///=============================================================================
@@ -857,7 +866,6 @@ namespace MagEngine {
 		resouceDesc.Dimension = D3D12_RESOURCE_DIMENSION(metadata.dimension); // Textureの次元数。普段つかているのは2次元。
 		//=======================================
 		// 2.利用するHeapの設定
-		// TODO:リソースの場所を変更する03_00_ex
 		D3D12_HEAP_PROPERTIES heapProperties{};
 		heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT; // 細かい設定を行う
 		//=======================================
@@ -1011,9 +1019,8 @@ if (FAILED(hr)) { throw std::runtime_error("CreateTextureResource failed: " + st
 			&heapProperties,	  // Heapの設定
 			D3D12_HEAP_FLAG_NONE, // Heapの特殊な設定、特になし
 			&resouceDesc,		  // Resourceの設定
-			// NOTE: 以下のResourceStateは、RenderTargetとして使うため、初期状態をD3D12_RESOURCE_STATE_RENDER_TARGETに設定
-			// TODO:また､引数で変更できたほうが便利なので、引数で受け取るようにしておくか検討
-			initialState, // 初回のResouceState。Textureは基本読むだけ
+			// NOTE: 初期状態は用途（RenderTarget か読み取り専用か）に合わせて呼び出し側が指定する。
+			initialState, // 初回のResouceState
 			&clearValue,  // Clear最適値
 			IID_PPV_ARGS(&resource));
 

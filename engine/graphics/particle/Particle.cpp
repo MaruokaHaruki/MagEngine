@@ -312,10 +312,6 @@ namespace MagEngine {
 
 		// パーティクルグループをリストに追加
 		particleGroups.emplace(name, std::move(newGroup));
-
-		// TODO:新しいブレンドモードを設定
-		// blendMode_ = blendMode;
-		// GraphicsPipelineState(blendMode);  // 再生成
 	}
 
 	///=============================================================================
