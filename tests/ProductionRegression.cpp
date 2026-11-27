@@ -3,6 +3,9 @@
  * \brief 制作目標の回帰検証
  *********************************************************************/
 #include "MagFramework.h"
+#if ENABLE_IMGUI
+#include "imgui.h"
+#endif // ENABLE_IMGUI
 #include "Logger.h"
 #include "Sprite.h"
 #include "engine/scene/World.h"
@@ -237,6 +240,12 @@ namespace {
 		}
 
 		void UpdateApplication(const FrameTime &) override {
+#if ENABLE_IMGUI
+			// NOTE: 制作画面と同じく、画面効果の後に ImGui が描画コマンドを出す状態にする（描画先の取り違えを検出する）。
+			ImGui::Begin("Regression");
+			ImGui::TextUnformatted("post effect output");
+			ImGui::End();
+#endif // ENABLE_IMGUI
 			if (frames_ != 0) {
 				const auto [count, bytes] = MagEngine::TextureUploadTests::RetainedUploads(*dxCore_);
 				Require(count == 0 && bytes == 0, "Texture upload buffers survived the submission fence");

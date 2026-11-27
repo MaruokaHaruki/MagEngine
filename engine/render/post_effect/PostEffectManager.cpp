@@ -203,8 +203,11 @@ namespace MagEngine {
 				std::swap(inputIndex, outputIndex);
 			}
 		}
-		// 入れ替え後の入力側に最終段の結果がある（BackBuffer へ書いた場合は表示に使わない）。
-		if (outputToTexture_) { outputIndex_ = inputIndex; }
+		if (!outputToTexture_) { return; }
+		// 入れ替え後の入力側に最終段の結果がある。
+		outputIndex_ = inputIndex;
+		// WARNING: この後の ImGui は現在の描画先へ描く。中間 RT のままだと、読み取り状態の RT へ描いて D3D12 エラーになる。
+		dxCore_->BindPresentRenderTarget();
 	}
 
 	///=============================================================================
