@@ -12,7 +12,8 @@ namespace MagEngine {
 	class EditorDocumentStore {
 	public:
 		/// @brief rootは制作プロジェクトの絶対パス。資産はroot/resources基準
-		explicit EditorDocumentStore(std::filesystem::path root, const EditorTypeRegistry *registry = nullptr);
+		/// @param postEffects 非所有。指定時は画面効果の ID と項目の範囲も検証する。Store より長く生存する
+		explicit EditorDocumentStore(std::filesystem::path root, const EditorTypeRegistry *registry = nullptr, const PostEffectRegistry *postEffects = nullptr);
 		/// @brief 制作ルート内のシーンを検証後に適用する。失敗時は文書を変更しない。
 		/// @param requiresSaveAs 変換元を保護するため別名保存が必要な場合に true を返す。成功時のみ更新する。
 		/// @param allowExternal ファイル選択で明示された外部のシーンを読取専用の変換元として許可する。
@@ -35,6 +36,7 @@ namespace MagEngine {
 
 		std::filesystem::path root_;
 		const EditorTypeRegistry *registry_ = nullptr; // 非所有。Storeより長寿命の登録情報
+		const PostEffectRegistry *postEffects_ = nullptr; // 非所有。Storeより長寿命の画面効果の登録簿
 		/// @brief パスごとの照合元。変換元の場合は別名保存を要求する。
 		struct KnownFile {
 			std::string bytes; // 外部更新の確認に使う、最後に読込・保存した時点の内容。

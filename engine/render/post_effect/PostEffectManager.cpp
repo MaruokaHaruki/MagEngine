@@ -1,61 +1,199 @@
 /*********************************************************************
- * \file   PostEffectManager.h
- * \brief  ポストエフェクトマネージャークラス
- *
- * \author Harukichimaru
- * \date   July 2025
+ * \file   PostEffectManager.cpp
+ * \brief  画面効果の登録・適用リストの実行・中間画像の状態遷移を管理する
  *********************************************************************/
 #include "PostEffectManager.h"
 #include "DirectXCore.h"
+#include "Logger.h"
 #include "PostEffectParameterSet.h"
-#include "engine/render/graph/RenderBarrierRecorder.h"
 #include "TextureManager.h"
+#include "engine/render/graph/RenderBarrierRecorder.h"
+#include "engine/render/pipeline/PipelineBuilder.h"
+#include "engine/render/pipeline/RootSignatureBuilder.h"
+#include <cstring>
+#include <stdexcept>
 
-#include <utility>
-
-///=============================================================================
-///                        namespace MagEngine
 namespace MagEngine {
-	// TODO: 複数エフェクトを同時に有効にしたときの重ね掛けを実画面で確認する。
-	//       ピンポン描画と遷移計画は実装済みだが目視が未実施のため。確認後に削除する。
+	namespace {
+		// 共通ルートシグネチャの並び。RootSignatureBuilder への追加順と一致させる。
+		constexpr PostEffectBindingLayout kBindingLayout{0, 1};
+		constexpr const wchar_t *kFullscreenVertexShader = L"resources/shader/FullScreen.VS.hlsl";
+
+		/// @brief 全画面三角形を描く共通の描画条件。頂点は SV_VertexID から作るため入力レイアウトは空
+		PipelineRecipe CreateRecipe(ID3D12RootSignature *rootSignature, const std::filesystem::path &pixelShader) {
+			PipelineRecipe recipe{};
+			recipe.vertexShader = {kFullscreenVertexShader, L"main", L"vs_6_0"};
+			recipe.pixelShader = {pixelShader, L"main", L"ps_6_0"};
+			recipe.rootSignature = rootSignature;
+			recipe.blendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+			recipe.rasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+			recipe.rasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+			recipe.depthStencilState.DepthEnable = false;
+			// NOTE: 中間 RT と BackBuffer の RTV はどちらも SRGB 形式（DirectXCore::rtvDesc_）。
+			recipe.renderTargetFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+			recipe.depthStencilFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
+			recipe.primitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+			return recipe;
+		}
+	}
+
 	///=============================================================================
-	///                        初期化処理
+	/// 初期化と登録
 	void PostEffectManager::Initialize(DirectXCore *dxCore) {
+		if (!dxCore) { throw std::invalid_argument("PostEffectManager::Initialize: DirectXCore is null"); }
 		dxCore_ = dxCore;
 
-		grayscaleEffect_ = std::make_unique<GrayscaleEffect>();
-		grayscaleEffect_->Initialize(dxCore);
+		//========================================
+		// 共通ルートシグネチャ
+		rootSignature_ = RootSignatureBuilder{}
+			.AddSrvTable(0, D3D12_SHADER_VISIBILITY_PIXEL)
+			.AddCbv(0, D3D12_SHADER_VISIBILITY_PIXEL)
+			.AddStaticSampler(RootSignatureBuilder::LinearSampler(D3D12_TEXTURE_ADDRESS_MODE_WRAP))
+			.Build(*dxCore_->GetDevice().Get());
 
-		vignetting_ = std::make_unique<Vignetting>();
-		vignetting_->Initialize(dxCore);
-		// 他エフェクトもここで初期化
-	}
-	///=============================================================================
-	///                        エフェクトの有効/無効設定
-	void PostEffectManager::SetEffectEnabled(EffectType type, bool enabled) {
-		effectEnabled_[static_cast<size_t>(type)] = enabled;
-	}
-	///=============================================================================
-	///                        エフェクトの有効状態取得
-	bool PostEffectManager::IsEffectEnabled(EffectType type) const {
-		return effectEnabled_[static_cast<size_t>(type)];
-	}
+		//========================================
+		// 調整値の定数バッファ（全段分を 1 本で確保し、永続マップする）
+		paramBuffer_ = dxCore_->CreateBufferResource(kParamStride * kMaxPostEffectStack);
+		if (!paramBuffer_) { throw std::runtime_error("PostEffectManager: cannot create parameter buffer"); }
+		void *mapped = nullptr;
+		const HRESULT hr = paramBuffer_->Map(0, nullptr, &mapped);
+		if (FAILED(hr) || !mapped) { throw std::runtime_error("PostEffectManager: cannot map parameter buffer"); }
+		mappedParams_ = static_cast<uint8_t *>(mapped);
+		std::memset(mappedParams_, 0, kParamStride * kMaxPostEffectStack);
+		active_.reserve(kMaxPostEffectStack);
 
-	uint32_t PostEffectManager::CountEnabledEffects() const {
-		uint32_t enabledEffectCount = 0;
-		for (size_t i = 0; i < static_cast<size_t>(EffectType::Count); ++i) {
-			if (effectEnabled_[i]) {
-				++enabledEffectCount;
+		//========================================
+		// 同梱の効果
+		for (auto &descriptor : BuiltinPostEffects()) {
+			std::string error;
+			if (!Register(std::move(descriptor), error)) {
+				Logger::Log("PostEffect: 同梱の画面効果を登録できません: " + error, Logger::LogLevel::Error);
 			}
 		}
-		return enabledEffectCount;
 	}
 
-	std::vector<PostEffectManager::PostEffectResourceTransition> PostEffectManager::BuildResourceTransitionPlan() const {
+	bool PostEffectManager::Register(PostEffectDescriptor descriptor, std::string &error) {
 		if (!dxCore_) {
-			return {};
+			error = "PostEffectManager が初期化されていません";
+			return false;
 		}
-		return BuildResourceTransitionPlan(CountEnabledEffects(), dxCore_->GetRenderResourceIndex());
+		//========================================
+		// 記述子の検証（パイプライン生成の前に、CPU だけで分かる誤りを返す）
+		if (registry_.Find(descriptor.id)) {
+			error = descriptor.id + ": 同じ ID の画面効果が登録済みです";
+			return false;
+		}
+		PostEffectRegistry check;
+		if (!check.Register(descriptor, error)) { return false; }
+
+		//========================================
+		// パイプライン生成
+		Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
+		try {
+			PipelineBuilder builder(*dxCore_->GetDevice().Get(), *dxCore_);
+			pipeline = builder.CreateGraphicsPipeline(CreateRecipe(rootSignature_.Get(), descriptor.pixelShader));
+		} catch (const std::exception &exception) {
+			error = descriptor.id + ": パイプラインを作成できません: " + exception.what();
+			return false;
+		}
+
+		const std::string id = descriptor.id;
+		if (!registry_.Register(std::move(descriptor), error)) { return false; }
+		pipelines_.push_back(std::move(pipeline));
+		Logger::Log("PostEffect: registered " + id, Logger::LogLevel::Success);
+		return true;
+	}
+
+	///=============================================================================
+	/// 適用リスト
+	void PostEffectManager::SetStack(const std::vector<PostEffectEntry> &entries) {
+		active_.clear();
+		const auto &descriptors = registry_.All();
+		for (const auto &entry : entries) {
+			if (!entry.enabled || active_.size() == kMaxPostEffectStack) { continue; }
+			for (size_t index = 0; index < descriptors.size(); ++index) {
+				if (descriptors[index].id != entry.id) { continue; }
+				active_.push_back({pipelines_[index].Get(), PostEffectRegistry::Resolve(descriptors[index], entry)});
+				break;
+			}
+		}
+	}
+
+	D3D12_GPU_VIRTUAL_ADDRESS PostEffectManager::WriteParams(size_t index, const PostEffectParamBlock &params) {
+		std::memcpy(mappedParams_ + kParamStride * index, params.data(), sizeof(PostEffectParamBlock));
+		return paramBuffer_->GetGPUVirtualAddress() + kParamStride * index;
+	}
+
+	const PostEffectParamBlock *PostEffectManager::GetWrittenParamsForTesting(size_t index) const {
+		if (!mappedParams_ || index >= kMaxPostEffectStack) { return nullptr; }
+		return reinterpret_cast<const PostEffectParamBlock *>(mappedParams_ + kParamStride * index);
+	}
+
+	void PostEffectManager::ApplyEffects(TextureManager &textureManager) {
+		resourceTransitionPlan_.clear();
+		resourceTransitions_.clear();
+		auto &commandList = *dxCore_->GetCommandList().Get();
+
+		//========================================
+		// 入力画像の解決
+		const D3D12_GPU_DESCRIPTOR_HANDLE sources[2] = {
+			textureManager.GetSrvHandleGPU("RenderTexture0"),
+			textureManager.GetSrvHandleGPU("RenderTexture1"),
+		};
+		if (sources[0].ptr == 0 || sources[1].ptr == 0) {
+			throw std::runtime_error("PostEffect: RenderTexture SRV is not registered");
+		}
+		uint32_t inputIndex = dxCore_->GetRenderResourceIndex();
+
+		//========================================
+		// 効果なし：シーン画像をそのまま写す
+		if (active_.empty()) {
+			commandList.SetGraphicsRootSignature(dxCore_->GetRenderTextureRootSignature().Get());
+			commandList.SetPipelineState(dxCore_->GetRenderTexturePipelineState().Get());
+			PostEffectParameterSet parameters(PostEffectBindingLayout{0, PostEffectBindingLayout::kInvalidRootParameter});
+			parameters.SetSourceTexture(sources[inputIndex]);
+			parameters.Bind(commandList);
+			commandList.DrawInstanced(3, 1, 0, 0);
+			return;
+		}
+
+		//========================================
+		// 中間 RT を交互に使って順に掛ける
+		const uint32_t count = static_cast<uint32_t>(active_.size());
+		uint32_t outputIndex = 1 - inputIndex;
+		resourceTransitionPlan_ = BuildResourceTransitionPlan(count, inputIndex);
+		commandList.SetGraphicsRootSignature(rootSignature_.Get());
+		for (uint32_t i = 0; i < count; ++i) {
+			const bool last = i == count - 1;
+			if (!last) {
+				TransitionPostEffectResource(ToResourceSlot(outputIndex), PostEffectStage::BeforeEffect, outputIndex,
+					D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+				SwitchRenderTarget(outputIndex);
+			} else if (count > 1) {
+				// NOTE: 中間 RT へ切り替えた後なので、最終段の前に BackBuffer を描画先へ戻す。
+				dxCore_->BindPresentRenderTarget();
+			}
+
+			commandList.SetPipelineState(active_[i].pipeline);
+			PostEffectParameterSet parameters(kBindingLayout);
+			parameters.SetSourceTexture(sources[inputIndex]);
+			parameters.SetConstantBuffer(WriteParams(i, active_[i].params));
+			parameters.Bind(commandList);
+			commandList.DrawInstanced(3, 1, 0, 0);
+
+			if (!last) {
+				TransitionPostEffectResource(ToResourceSlot(outputIndex), PostEffectStage::AfterEffect, outputIndex,
+					D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+				std::swap(inputIndex, outputIndex);
+			}
+		}
+	}
+
+	///=============================================================================
+	/// 診断
+	std::vector<PostEffectManager::PostEffectResourceTransition> PostEffectManager::BuildResourceTransitionPlan() const {
+		if (!dxCore_) { return {}; }
+		return BuildResourceTransitionPlan(static_cast<uint32_t>(active_.size()), dxCore_->GetRenderResourceIndex());
 	}
 
 	PostEffectManager::PostEffectTransitionComparisonResult PostEffectManager::CompareResourceTransitionPlanWithRecordedTransitions() const {
@@ -63,134 +201,14 @@ namespace MagEngine {
 	}
 
 	///=============================================================================
-	///                        エフェクトの適用
-	void PostEffectManager::ApplyEffects(TextureManager &textureManager) {
-		resourceTransitionPlan_.clear();
-		resourceTransitions_.clear();
-
-		// 有効なエフェクトの数をカウント
-		int enabledEffectCount = 0;
-		EffectType enabledEffects[static_cast<size_t>(EffectType::Count)];
-
-		for (size_t i = 0; i < static_cast<size_t>(EffectType::Count); ++i) {
-			if (effectEnabled_[i]) {
-				enabledEffects[enabledEffectCount] = static_cast<EffectType>(i);
-				enabledEffectCount++;
-			}
-		}
-
-		// エフェクトがない場合はデフォルト描画
-		if (enabledEffectCount == 0) {
-			uint32_t renderResourceIndex = dxCore_->GetRenderResourceIndex();
-
-			dxCore_->GetCommandList()->SetGraphicsRootSignature(dxCore_->GetRenderTextureRootSignature().Get());
-			dxCore_->GetCommandList()->SetPipelineState(dxCore_->GetRenderTexturePipelineState().Get());
-
-			D3D12_GPU_DESCRIPTOR_HANDLE srvHandle;
-			if (renderResourceIndex == 0) {
-				srvHandle = textureManager.GetSrvHandleGPU("RenderTexture0");
-			} else {
-				srvHandle = textureManager.GetSrvHandleGPU("RenderTexture1");
-			}
-
-			assert(srvHandle.ptr != 0);
-			PostEffectParameterSet parameters(PostEffectBindingLayout{0, PostEffectBindingLayout::kInvalidRootParameter});
-			parameters.SetSourceTexture(srvHandle);
-			parameters.Bind(*dxCore_->GetCommandList().Get());
-			dxCore_->GetCommandList()->DrawInstanced(3, 1, 0, 0);
-			return;
-		}
-
-		// 複数エフェクトをピンポンバッファで適用
-		uint32_t inputIndex = dxCore_->GetRenderResourceIndex();
-		uint32_t outputIndex = 1 - inputIndex;
-		resourceTransitionPlan_ = BuildResourceTransitionPlan(static_cast<uint32_t>(enabledEffectCount), inputIndex);
-
-		for (int i = 0; i < enabledEffectCount; ++i) {
-			// 最後のエフェクト以外は、次のエフェクト用にレンダーターゲットを切り替える
-			if (i < enabledEffectCount - 1) {
-				// レンダーターゲットに遷移
-				TransitionPostEffectResource(
-					ToResourceSlot(outputIndex),
-					PostEffectStage::BeforeEffect,
-					outputIndex,
-					D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-					D3D12_RESOURCE_STATE_RENDER_TARGET);
-				SwitchRenderTarget(outputIndex);
-			}
-
-			// エフェクトを適用
-			ApplySingleEffect(enabledEffects[i], inputIndex, outputIndex, textureManager);
-
-			// 最後のエフェクト以外は、次の入力用にピクセルシェーダーリソースに遷移
-			if (i < enabledEffectCount - 1) {
-				TransitionPostEffectResource(
-					ToResourceSlot(outputIndex),
-					PostEffectStage::AfterEffect,
-					outputIndex,
-					D3D12_RESOURCE_STATE_RENDER_TARGET,
-					D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-				// ピンポン: 入力と出力を入れ替え
-				std::swap(inputIndex, outputIndex);
-			}
-		}
-	}
-	///=============================================================================
-	///                        単一エフェクトを適用
-	void PostEffectManager::ApplySingleEffect(EffectType effectType, uint32_t inputIndex, uint32_t outputIndex, TextureManager &textureManager) {
-		D3D12_GPU_DESCRIPTOR_HANDLE srvHandle;
-		PostEffectBindingLayout bindingLayout{};
-
-		switch (effectType) {
-		case EffectType::Grayscale:
-			grayscaleEffect_->PreDraw();
-			bindingLayout = grayscaleEffect_->GetBindingLayout();
-			break;
-		case EffectType::Vignette:
-			vignetting_->PreDraw();
-			bindingLayout = vignetting_->GetBindingLayout();
-			break;
-		// 他のエフェクトもここに追加
-		default:
-			return;
-		}
-
-		// 入力テクスチャを設定
-		if (inputIndex == 0) {
-			srvHandle = textureManager.GetSrvHandleGPU("RenderTexture0");
-		} else {
-			srvHandle = textureManager.GetSrvHandleGPU("RenderTexture1");
-		}
-
-		assert(srvHandle.ptr != 0);
-		PostEffectParameterSet parameters(bindingLayout);
-		parameters.SetSourceTexture(srvHandle);
-		parameters.Bind(*dxCore_->GetCommandList().Get());
-		dxCore_->GetCommandList()->DrawInstanced(3, 1, 0, 0);
-	}
-	///=============================================================================
-	///                        レンダーターゲットを切り替え
+	/// 描画先と状態遷移
 	void PostEffectManager::SwitchRenderTarget(uint32_t index) {
-		auto *cmdList = dxCore_->GetCommandList().Get();
-		// NOTE:RTV DescriptorはDirectXCore内のAllocator確保済みHandleを使う
-		D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = dxCore_->GetRenderTextureRtvHandle(index);
-
-		// レンダーターゲットをクリア
-		float clearColor[] = {0.298f, 0.427f, 0.698f, 1.0f};
-		cmdList->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
-
-		// レンダーターゲットを設定
-		cmdList->OMSetRenderTargets(1, &rtvHandle, false, nullptr);
-	}
-	///=============================================================================
-	///                        テクスチャバリアを設定
-	void PostEffectManager::SetTextureBarrier(uint32_t index, D3D12_RESOURCE_STATES beforeState, D3D12_RESOURCE_STATES afterState) {
-		TransitionPostEffectResource(
-			ToResourceSlot(index),
-			beforeState == D3D12_RESOURCE_STATE_RENDER_TARGET ? PostEffectStage::AfterEffect : PostEffectStage::BeforeEffect,
-			index,
-			beforeState,
-			afterState);
+		auto *commandList = dxCore_->GetCommandList().Get();
+		// NOTE: RTV Descriptor は DirectXCore 内の Allocator で確保済みの Handle を使う。
+		const D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = dxCore_->GetRenderTextureRtvHandle(index);
+		const float clearColor[] = {0.298f, 0.427f, 0.698f, 1.0f};
+		commandList->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
+		commandList->OMSetRenderTargets(1, &rtvHandle, false, nullptr);
 	}
 
 	void PostEffectManager::TransitionPostEffectResource(
@@ -199,15 +217,15 @@ namespace MagEngine {
 		uint32_t index,
 		D3D12_RESOURCE_STATES beforeState,
 		D3D12_RESOURCE_STATES afterState) {
-		assert(dxCore_);
 		auto commandList = dxCore_->GetCommandList();
 		auto resource = dxCore_->GetRenderTextureResource(index);
-		assert(commandList);
-		assert(resource);
-		assert(dxCore_->GetRenderBarrierRecorder() && "PostEffect internal barriers require RenderBarrierRecorder after Renderer initialization.");
+		auto *recorder = dxCore_->GetRenderBarrierRecorder();
+		if (!commandList || !resource || !recorder) {
+			throw std::runtime_error("PostEffect internal barriers require a command list, render texture and RenderBarrierRecorder");
+		}
 
 		// NOTE: PostEffect内部ResourceはSceneColorと同じ実体を共有し得るため、一般RenderGraphには固定IDとして露出しない。
-		dxCore_->GetRenderBarrierRecorder()->Transition(*commandList.Get(), *resource.Get(), beforeState, afterState);
+		recorder->Transition(*commandList.Get(), *resource.Get(), beforeState, afterState);
 		resourceTransitions_.push_back(PostEffectResourceTransition{
 			slot,
 			beforeState,

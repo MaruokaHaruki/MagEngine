@@ -368,6 +368,7 @@ namespace MagEngine {
 		engineContext_.debugTextManager = DebugTextManager::GetInstance();
 		engineContext_.lineManager = lineManager_.get();
 		engineContext_.textRenderer = textRenderer_.get();
+		engineContext_.postEffects = postEffectManager_.get();
 #if ENABLE_IMGUI
 		engineContext_.editorUiSystem = editorUiSystem_.get();
 #endif
@@ -623,18 +624,8 @@ namespace MagEngine {
 	///						ポストエフェクトのImGui描画
 	void MagFramework::DrawPostEffectImGui() {
 		// Windowの所有と表示状態はEditorUiSystemへ委譲し、ここではRendering設定だけを描画する。
-		ImGui::Text("Multiple effects can be applied in order");
-		ImGui::Separator();
-
-		bool grayscaleEnabled = postEffectManager_->IsEffectEnabled(PostEffectManager::EffectType::Grayscale);
-		if (ImGui::Checkbox("Grayscale", &grayscaleEnabled)) {
-			postEffectManager_->SetEffectEnabled(PostEffectManager::EffectType::Grayscale, grayscaleEnabled);
-		}
-
-		bool vignetteEnabled = postEffectManager_->IsEffectEnabled(PostEffectManager::EffectType::Vignette);
-		if (ImGui::Checkbox("Vignette", &vignetteEnabled)) {
-			postEffectManager_->SetEffectEnabled(PostEffectManager::EffectType::Vignette, vignetteEnabled);
-		}
+		// NOTE: 掛ける効果と順序はシーン文書が持つ。編集は制作画面の「画面効果」パネルで行う。
+		ImGui::Text("Active post effects: %zu", postEffectManager_->GetActiveEffectCount());
 
 #ifdef _DEBUG
 		ImGui::Separator();

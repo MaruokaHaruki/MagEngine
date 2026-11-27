@@ -20,6 +20,40 @@ namespace MagEngine {
 		}
 		Json Transform(const MagMath::Transform &v) { return {{"position", Vector(v.translate)}, {"rotation", Vector(v.rotate)}, {"scale", Vector(v.scale)}}; }
 		MagMath::Transform Transform(const Json &v) { return {Vector(v.at("scale")), Vector(v.at("rotation")), Vector(v.at("position"))}; }
+
+		/// @brief 文書形式の版。3 で画面効果を追加した。旧ビルドが画面効果を黙って捨てないよう版を上げている
+		constexpr int kDocumentVersion = 3;
+
+		Json EncodePostEffects(const std::vector<PostEffectEntry> &entries) {
+			Json array = Json::array();
+			for (const auto &entry : entries) {
+				Json params = Json::object();
+				for (const auto &[name, value] : entry.params) {
+					params[name] = Json::array({value[0], value[1], value[2], value[3]});
+				}
+				array.push_back({{"id", entry.id}, {"enabled", entry.enabled}, {"params", std::move(params)}});
+			}
+			return array;
+		}
+
+		std::vector<PostEffectEntry> DecodePostEffects(const Json &json) {
+			if (!json.is_array()) { throw std::runtime_error("シーンの postEffects には配列が必要です"); }
+			std::vector<PostEffectEntry> entries;
+			for (const auto &item : json) {
+				PostEffectEntry entry;
+				entry.id = item.at("id").get<std::string>();
+				entry.enabled = item.at("enabled").get<bool>();
+				const auto &params = item.at("params");
+				if (!params.is_object()) { throw std::runtime_error(entry.id + ": 画面効果の params には連想配列が必要です"); }
+				for (const auto &[name, value] : params.items()) {
+					if (!value.is_array() || value.size() != 4) { throw std::runtime_error(entry.id + ": 画面効果の値は 4 要素が必要です (" + name + ")"); }
+					entry.params[name] = {value[0].get<float>(), value[1].get<float>(), value[2].get<float>(), value[3].get<float>()};
+				}
+				entries.push_back(std::move(entry));
+			}
+			return entries;
+		}
+
 		std::string Read(const std::filesystem::path &path) {
 			std::ifstream stream(path, std::ios::binary);
 			if (!stream) {
@@ -107,11 +141,13 @@ namespace MagEngine {
 	}
 	///=============================================================================
 	/// 保存境界
-	EditorDocumentStore::EditorDocumentStore(std::filesystem::path root, const EditorTypeRegistry *registry) : root_(std::move(root)), registry_(registry) {
+	EditorDocumentStore::EditorDocumentStore(std::filesystem::path root, const EditorTypeRegistry *registry, const PostEffectRegistry *postEffects)
+		: root_(std::move(root)), registry_(registry), postEffects_(postEffects) {
 		if (!root_.is_absolute()) { throw std::invalid_argument("制作ルートは絶対パスで指定してください"); }
 	}
 	bool EditorDocumentStore::ValidateAssets(const EditorDocument &document, std::string &error) const {
 		if (!ValidateDocument(document, error)) { return false; }
+		if (postEffects_ && !postEffects_->Validate(document.postEffects, error)) { return false; }
 		for (const auto &object : document.objects) {
 			const auto *type = registry_ ? registry_->Find(object.typeId) : nullptr;
 			if ((registry_ && !type) || (!registry_ && object.typeId != "object3d")) { error = object.name + ": 未対応の型です"; return false; }
@@ -153,9 +189,10 @@ namespace MagEngine {
 				candidate = DecodeLegacyScene(json);
 			} else {
 				const auto &version = json.at("version");
-				if (!version.is_number_integer() || (version != 1 && version != 2)) { throw std::runtime_error("未対応の文書バージョンです"); }
+				if (!version.is_number_integer() || version < 1 || version > kDocumentVersion) { throw std::runtime_error("未対応の文書バージョンです"); }
 				candidate.nextId = json.at("nextId").get<EditorObjectId>();
 				candidate.camera = Transform(json.at("camera"));
+				if (version >= 3) { candidate.postEffects = DecodePostEffects(json.at("postEffects")); }
 				const auto &objects = json.at("objects");
 				if (!objects.is_array()) { throw std::runtime_error("シーンの objects には配列が必要です"); }
 				for (const auto &item : objects) {
@@ -215,7 +252,7 @@ namespace MagEngine {
 			} else if (known != knownFiles_.end()) {
 				throw std::runtime_error("保存先が外部で削除されています。別名保存してください");
 			}
-			Json json{{"version", 2}, {"nextId", document.nextId}, {"camera", Transform(document.camera)}, {"objects", Json::array()}};
+			Json json{{"version", kDocumentVersion}, {"nextId", document.nextId}, {"camera", Transform(document.camera)}, {"postEffects", EncodePostEffects(document.postEffects)}, {"objects", Json::array()}};
 			for (const auto &o : document.objects) { json["objects"].push_back({{"id", o.id}, {"name", o.name}, {"type", o.typeId}, {"model", o.modelPath}, {"visible", o.visible}, {"transform", Transform(o.transform)}, {"settings", o.settings}, {"tags", o.tags}, {"physics", EncodeObjectPhysics(o.physics)}}); }
 			const auto bytes = json.dump(2);
 			std::filesystem::create_directories(path.parent_path());

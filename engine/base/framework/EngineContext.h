@@ -29,6 +29,7 @@ namespace MagEngine {
 	class LineManager;
 	class EditorUiSystem;
 	class TextRenderer;
+	class PostEffectManager;
 
 	///=============================================================================
 	///                         エンジンコンテキスト
@@ -52,6 +53,7 @@ namespace MagEngine {
 		LineManager *lineManager = nullptr;
 		EditorUiSystem *editorUiSystem = nullptr;
 		TextRenderer *textRenderer = nullptr;
+		PostEffectManager *postEffects = nullptr; // Framework が所有。画面効果の登録と適用リストの受け渡し
 
 		/// \brief 必須サービスが設定済みか検証する
 		void Validate() const {
@@ -73,6 +75,7 @@ namespace MagEngine {
 			assert(trailEffectManager);
 			assert(debugTextManager);
 			assert(lineManager);
+			assert(postEffects);
 			// NOTE: ReleaseではEditor UIを生成しない。
 #ifdef _DEBUG
 			assert(editorUiSystem);

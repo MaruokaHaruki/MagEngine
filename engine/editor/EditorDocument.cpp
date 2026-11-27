@@ -83,6 +83,20 @@ namespace MagEngine {
 	bool ValidateDocument(const EditorDocument &document, std::string &error, bool checkReferences) {
 		error.clear();
 		if (!document.nextId || !IsValidEditorTransform(document.camera)) { error = "文書IDまたはカメラが不正です"; return false; }
+		// NOTE: 登録済み ID と項目の範囲は PostEffectRegistry::Validate が見る。ここでは登録簿なしで分かる形だけを検査する。
+		if (document.postEffects.size() > kMaxPostEffectStack) {
+			error = "画面効果の段数が上限を超えています";
+			return false;
+		}
+		for (const auto &effect : document.postEffects) {
+			const bool finite = std::all_of(effect.params.begin(), effect.params.end(), [](const auto &param) {
+				return std::all_of(param.second.begin(), param.second.end(), [](float value) { return std::isfinite(value); });
+			});
+			if (effect.id.empty() || !finite) {
+				error = "画面効果の ID が空か、値が有限ではありません (" + effect.id + ")";
+				return false;
+			}
+		}
 		std::unordered_set<EditorObjectId> ids;
 		for (const auto &object : document.objects) {
 			if (!ValidateObjectOptions(object, error)) { return false; }
@@ -136,7 +150,7 @@ namespace MagEngine {
 			a.visible == b.visible && a.settings == b.settings && a.tags == b.tags && a.physics == b.physics;
 	}
 	bool EqualDocument(const EditorDocument &left, const EditorDocument &right) {
-		if (!EqualTransform(left.camera, right.camera) || left.objects.size() != right.objects.size()) { return false; }
+		if (!EqualTransform(left.camera, right.camera) || left.postEffects != right.postEffects || left.objects.size() != right.objects.size()) { return false; }
 		for (size_t i = 0; i < left.objects.size(); ++i) {
 			const auto &a = left.objects[i]; const auto &b = right.objects[i];
 			if (!EqualObjectConfiguration(a, b) || !EqualTransform(a.transform, b.transform)) { return false; }

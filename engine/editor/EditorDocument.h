@@ -5,6 +5,7 @@
 #pragma once
 #include "engine/math/structure/common/Transform.h"
 #include "externals/json.hpp"
+#include "engine/render/post_effect/PostEffectRegistry.h"
 #include <array>
 #include <cstdint>
 #include <string>
@@ -46,6 +47,7 @@ namespace MagEngine {
 		std::vector<EditorObjectRecord> objects;
 		EditorObjectId nextId = 1;
 		MagMath::Transform camera{{1, 1, 1}, {}, {0, 5, -20}};
+		std::vector<PostEffectEntry> postEffects; ///< 上から順に掛ける画面効果（バージョン 3 で保存）
 	};
 	///--------------------------------------------------------------
 	/// 文書操作

@@ -25,8 +25,6 @@
 #include "DescriptorAllocator.h"
 #include "FrameContext.h"
 #include "Logger.h"
-#include "FullscreenPassRendere.h"
-#include "GrayscaleEffect.h"
 #include "engine/render/pipeline/PipelineRecipe.h"
 #include "engine/render/graph/RenderGraph.h"
 #include "engine/render/graph/RenderTransitionExecutor.h"
@@ -72,6 +70,10 @@ namespace MagEngine {
 		//========================================
 		/// @brief PresentColorへの描画準備
 		void BeginPresentRenderTarget();
+
+		/// @brief BeginPresentRenderTarget で準備した BackBuffer を、クリアせずに描画先へ戻す
+		/// @note 中間 RT へ切り替えた後、最終段を PresentColor へ書くときに呼ぶ。
+		void BindPresentRenderTarget();
 
 		/// @brief フレーム中の手動Barrier発行をRenderGraph記録と同期する
 		void SetRenderBarrierRecorder(RenderBarrierRecorder *recorder);
@@ -574,9 +576,5 @@ namespace MagEngine {
 		Microsoft::WRL::ComPtr<ID3D12RootSignature> renderTextureRootSignature_;
 		/// @brief graphicsPipelineState_ レンダーテクスチャのパイプラインステート
 		Microsoft::WRL::ComPtr<ID3D12PipelineState> renderTextureGraphicsPipelineState_;
-
-		//========================================
-		// グレースケール
-		GrayscaleEffect grayscaleEffect_;
 	};
 }

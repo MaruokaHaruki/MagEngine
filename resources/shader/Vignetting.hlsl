@@ -1,35 +1,21 @@
-#include "FullScreen.hlsli"
+#include "PostEffect.hlsli"
 
-Texture2D<float4> gTexture : register(t0);
-SamplerState gSampler : register(s0);
-
-struct PixelShaderOutput
-{
-    float4 color : SV_TARGET0;
-};
-
+// gParams[0].x: 強さ（0〜1）
+// gParams[1].x: 減衰の急さ（値が大きいほど中心近くから暗くなる）
+// gParams[2].rgb: 周辺の色（a は未使用）
 PixelShaderOutput main(VertexShaderOutput input)
 {
     PixelShaderOutput output;
 
-    // テクスチャから色情報を取得
     float4 texColor = gTexture.Sample(gSampler, input.texcoord);
 
-    // 画面中心からの距離を計算（0.0 ~ 1.0の範囲）
-    float2 center = float2(0.5, 0.5);
-    float2 diff = input.texcoord - center;
-    float distance = length(diff);
+    // 画面中心からの距離
+    float distance = length(input.texcoord - float2(0.5, 0.5));
 
-    // ビネット効果のパラメータ
-    float vignetteStrength = 0.8;  // 効果の強さ（0.0 ~ 1.0）
-    float vignettePower = 2.0;     // 減衰の曲線（値が大きいほど急激に暗くなる）
+    float vignette = 1.0 - smoothstep(0.3, 1.4, distance * gParams[1].x);
+    vignette = lerp(1.0, vignette, gParams[0].x);
 
-    // ビネット係数を計算
-    float vignette = 1.0 - smoothstep(0.3, 1.4, distance * vignettePower);
-    vignette = lerp(1.0, vignette, vignetteStrength);
-
-    // ビネット効果を適用
-    output.color = float4(texColor.rgb * vignette, texColor.a);
+    output.color = float4(lerp(gParams[2].rgb, texColor.rgb, vignette), texColor.a);
 
     return output;
 }

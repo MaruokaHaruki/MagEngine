@@ -10,6 +10,7 @@
 #include "engine/base/time/FixedStep.h"
 #include "engine/editor/EditorDocumentStore.h"
 #include "engine/editor/EditorPlaySession.h"
+#include "engine/render/post_effect/PostEffectManager.h"
 #include "engine/graphics/object3d/Object3d.h"
 #include "engine/render/resource/model/ModelManager.h"
 #include "application/scene/GameScene.h"
@@ -18,6 +19,7 @@
 #include <format>
 #include <memory>
 #include <fstream>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <utility>
@@ -142,8 +144,35 @@ namespace {
 			record.typeId = "sprite";
 			record.settings = {{"texture", texture}};
 			MagEngine::AddObject(document, std::move(record));
+			document.postEffects = postEffects_;
 			std::string error;
 			if (!sceneHost_.ApplyDocument(document, error)) { throw std::runtime_error(error); }
+		}
+
+		///=============================================================================
+		/// 同じ効果を 2 回含む 3 段の画面効果を設定する
+		void ApplyPostEffectStack() {
+			MagEngine::PostEffectEntry first{"vignette", true, {{"strength", {0.5f, 0.0f, 0.0f, 0.0f}}}};
+			MagEngine::PostEffectEntry disabled{"crt", false, {}};
+			MagEngine::PostEffectEntry second{"grayscale", true, {}};
+			MagEngine::PostEffectEntry third{"vignette", true, {{"power", {4.0f, 0.0f, 0.0f, 0.0f}}}};
+			postEffects_ = {first, disabled, second, third};
+			ApplySpriteScene("RegressionRuntime0.bmp");
+		}
+
+		/// @brief 前フレームに 3 段を実際に掛け、遷移と調整値が計画どおりだったか確認する
+		void VerifyPostEffectFrame() {
+			const auto &manager = *postEffectManager_;
+			Require(manager.GetActiveEffectCount() == 3, "Disabled post effect was applied or an enabled one was skipped");
+			const auto comparison = manager.CompareResourceTransitionPlanWithRecordedTransitions();
+			// NOTE: 最終段以外の 2 段で、中間 RT への切替と入力への戻しが 1 組ずつ発生する。
+			Require(comparison.isMatch && comparison.plannedCount == 4, "Post effect transitions did not follow the ping-pong plan");
+			const auto *firstParams = manager.GetWrittenParamsForTesting(0);
+			const auto *thirdParams = manager.GetWrittenParamsForTesting(2);
+			Require(firstParams && (*firstParams)[0][0] == 0.5f && (*firstParams)[1][0] == 2.0f,
+				"First vignette did not receive its saved strength and default power");
+			Require(thirdParams && (*thirdParams)[0][0] == 0.8f && (*thirdParams)[1][0] == 4.0f,
+				"Repeated vignette shared parameters with the first instance");
 		}
 
 		void UpdateApplication(const FrameTime &) override {
@@ -168,8 +197,10 @@ namespace {
 				Require(count == 12 && bytes > 0, "Runtime texture upload buffers were released before submission");
 				Logger::Log(std::format("Runtime texture upload buffers before submission: {} ({} logical bytes)", count, bytes));
 				sprite_->SetTexture("RegressionRuntime0.bmp");
+				ApplyPostEffectStack();
 			}
 			if (frames_ == 2) {
+				VerifyPostEffectFrame();
 				const auto source = std::filesystem::path("resources/texture/RegressionValid.bmp");
 				std::filesystem::copy_file(source, source.parent_path() / "RegressionScene.bmp");
 				ApplySpriteScene("RegressionScene.bmp");
@@ -208,6 +239,7 @@ namespace {
 		}
 
 		std::unique_ptr<MagEngine::Sprite> sprite_;
+		std::vector<MagEngine::PostEffectEntry> postEffects_; // 文書を差し替えても維持する画面効果
 		MagEngine::EditorHost sceneHost_;
 		bool initializedSceneHost_ = false;
 		int frames_ = 0;
@@ -360,6 +392,53 @@ namespace {
 	}
 
 	///=============================================================================
+	/// 画面効果の保存・再読込と、登録簿による拒否
+	void VerifyPostEffectDocument() {
+		using namespace MagEngine;
+		PostEffectRegistry registry;
+		std::string error;
+		for (auto &descriptor : BuiltinPostEffects()) {
+			Require(registry.Register(std::move(descriptor), error), "Cannot register built-in post effect");
+		}
+		Require(!registry.Register(BuiltinPostEffects().front(), error), "Duplicate post effect id was accepted");
+
+		//========================================
+		// 保存・再読込で順序・有効・値が保たれる
+		const auto root = std::filesystem::current_path();
+		const auto path = root / "PostEffectRoundTrip.json";
+		EditorDocument document;
+		document.postEffects = {
+			{"vignette", true, {{"strength", {0.25f, 0.0f, 0.0f, 0.0f}}}},
+			{"grayscale", false, {}},
+			{"vignette", true, {{"color", {1.0f, 0.0f, 0.0f, 1.0f}}}},
+		};
+		EditorDocumentStore store(root, nullptr, &registry);
+		Require(store.Save(path, document, error), "Cannot save post effects");
+		EditorDocument reopened;
+		EditorDocumentStore reader(root, nullptr, &registry);
+		Require(reader.Load(path, reopened, error) && EqualDocument(reopened, document), "Post effects did not round trip");
+		document.postEffects[1].enabled = true;
+		Require(!EqualDocument(reopened, document), "Post effect change was not detected as an edit");
+
+		//========================================
+		// 未登録・未定義項目・範囲外・非有限は拒否する
+		const auto rejects = [&](PostEffectEntry entry, const char *message) {
+			EditorDocument invalid;
+			invalid.postEffects = {std::move(entry)};
+			std::string reason;
+			Require(!store.ValidateAssets(invalid, reason) && !reason.empty(), message);
+		};
+		rejects({"missing", true, {}}, "Unknown post effect id was accepted");
+		rejects({"vignette", true, {{"unknown", {}}}}, "Unknown post effect parameter was accepted");
+		rejects({"vignette", true, {{"strength", {2.0f, 0.0f, 0.0f, 0.0f}}}}, "Out-of-range post effect value was accepted");
+		rejects({"vignette", true, {{"strength", {std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f, 0.0f}}}},
+			"Non-finite post effect value was accepted");
+		EditorDocument tooMany;
+		tooMany.postEffects.assign(kMaxPostEffectStack + 1, PostEffectEntry{"grayscale", true, {}});
+		Require(!store.ValidateAssets(tooMany, error), "Post effect stack above the constant buffer capacity was accepted");
+	}
+
+	///=============================================================================
 	/// 保存・専用C++実行・選択反映の回帰
 	void VerifyProductionScene() {
 		using namespace MagEngine;
@@ -401,6 +480,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		VerifyFixedMotion();
 		VerifyLegacyImport();
 		VerifySceneSaveConflict();
+		VerifyPostEffectDocument();
 		Require(MagEngine::EditorInputTests::VerifySimulationInput(), "Input was lost before a tick or repeated across ticks");
 		VerifyProductionScene();
 		ProductionRegression regression;

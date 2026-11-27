@@ -1,48 +1,31 @@
 /*********************************************************************
  * \file   PostEffectManager.h
- * \brief  ポストエフェクトマネージャークラス
- *
- * \author Harukichimaru
- * \date   July 2025
+ * \brief  画面効果の登録・適用リストの実行・中間画像の状態遷移を管理する
  *********************************************************************/
 #pragma once
-#include "GrayscaleEffect.h"
-#include "Vignetting.h"
+#include "PostEffectRegistry.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <d3d12.h>
-#include <memory>
+#include <string>
 #include <utility>
 #include <vector>
+#include <wrl.h>
 
-///=============================================================================
-///                        namespace MagEngine
 namespace MagEngine {
-
 	class DirectXCore;
 	class TextureManager;
 
-	/// @brief 有効なポストエフェクトを順に実行し、中間画像の切り替えと状態遷移を管理する。
+	///=============================================================================
+	/// 画面効果の実行
+	/// @brief 登録済みの画面効果を、適用リストの順に何段でも掛ける。
+	/// @details 全効果で共通のルートシグネチャ（t0: 入力画像、b0: 調整値、s0: 線形サンプラー）を使う。
+	///          新しい効果は PostEffectDescriptor を Register するだけで、エディター・保存・検証に載る。
 	class PostEffectManager {
 	public:
-		// 利用可能なエフェクト種別
-		enum class EffectType {
-			// 基本エフェクト
-			Grayscale,
-			Vignette,
-			Smooth,
-			GaussianBlur,
-			Outline,
-			RadisleBlur,
-			Dissolve,
-			RandomNoise,
-			// 特殊エフェクト
-			CRT,
-			PS1,
-			Count
-		};
-
+		///--------------------------------------------------------------
+		/// 診断用の型
 		enum class PostEffectResourceSlot : uint8_t {
 			Ping,
 			Pong,
@@ -88,17 +71,33 @@ namespace MagEngine {
 			std::vector<PostEffectTransitionMismatch> mismatches;
 		};
 
+		///--------------------------------------------------------------
+		/// 初期化
+		/// @brief 共通ルートシグネチャと調整値バッファを作り、同梱の効果を登録する
+		/// @param dxCore 非所有。PostEffectManager より長く生存する
+		/// @note 同梱効果のシェーダーが壊れていても起動は続け、その効果だけ登録しない（理由はログへ出す）。
 		void Initialize(DirectXCore *dxCore);
 
-		// エフェクトのON/OFF切り替え
-		void SetEffectEnabled(EffectType type, bool enabled);
+		///--------------------------------------------------------------
+		/// 登録
+		/// @brief パイプラインを生成してから登録簿へ加える。コンパイル失敗・重複 ID では登録せず false
+		bool Register(PostEffectDescriptor descriptor, std::string &error);
+		/// @brief エディターの候補表示と文書の検証に使う。Manager の寿命まで有効
+		const PostEffectRegistry &GetRegistry() const { return registry_; }
 
-		// エフェクトが有効かどうか取得
-		bool IsEffectEnabled(EffectType type) const;
-
-		// 有効なエフェクトを適用
+		///--------------------------------------------------------------
+		/// 適用
+		/// @brief 今フレームに掛ける段を設定する。無効な段と未登録の ID は飛ばす
+		/// @note 毎フレーム、描画登録の段階で呼ぶ。内部の配列を再利用し、値は呼び出し時点で複製する。
+		void SetStack(const std::vector<PostEffectEntry> &entries);
+		/// @brief 設定済みの段を順に掛け、最終段を BackBuffer へ書く。0 段ならシーン画像をそのまま写す
+		/// @note PostEffectRenderPass から DirectXCore::BeginPresentRenderTarget の直後に呼ぶ。
 		void ApplyEffects(TextureManager &textureManager);
+		/// @brief 直近の SetStack で実際に掛ける段数
+		size_t GetActiveEffectCount() const { return active_.size(); }
 
+		///--------------------------------------------------------------
+		/// 診断
 		const std::vector<PostEffectResourceTransition> &GetResourceTransitions() const {
 			return resourceTransitions_;
 		}
@@ -121,44 +120,17 @@ namespace MagEngine {
 			const std::vector<PostEffectResourceTransition> &plan,
 			const std::vector<PostEffectResourceTransition> &recordedTransitions) const;
 
-		// DirectXCoreへのアクセス
-		DirectXCore *GetDXCore() const {
-			return dxCore_;
-		}
+		/// @brief 段 index に書いた調整値。制作回帰で書き込み先を確認する（本番の経路から呼ばない）
+		const PostEffectParamBlock *GetWrittenParamsForTesting(size_t index) const;
 
 	private:
-		// DirectXCoreポインタ
-		DirectXCore *dxCore_ = nullptr;
+		///--------------------------------------------------------------
+		/// 内部処理
+		/// @brief 段 index の調整値を定数バッファへ書き、その GPU アドレスを返す
+		D3D12_GPU_VIRTUAL_ADDRESS WriteParams(size_t index, const PostEffectParamBlock &params);
 
-		// 各エフェクトのON/OFF状態
-		bool effectEnabled_[static_cast<size_t>(EffectType::Count)] = {};
-
-		// 各エフェクトのインスタンス
-		std::unique_ptr<GrayscaleEffect> grayscaleEffect_;
-		std::unique_ptr<Vignetting> vignetting_;
-		// 今後追加する場合はここにメンバ追加
-
-		std::vector<PostEffectResourceTransition> resourceTransitionPlan_;
-		std::vector<PostEffectResourceTransition> resourceTransitions_;
-
-		//========================================
-		/// @brief 単一エフェクトを適用
-		/// @param effectType エフェクトタイプ
-		/// @param inputIndex 入力テクスチャインデックス
-		/// @param outputIndex 出力テクスチャインデックス
-		void ApplySingleEffect(EffectType effectType, uint32_t inputIndex, uint32_t outputIndex, TextureManager &textureManager);
-
-		//========================================
-		/// @brief レンダーターゲットを切り替え
-		/// @param index レンダーターゲットインデックス
+		/// @brief 中間 RT をクリアして描画先にする
 		void SwitchRenderTarget(uint32_t index);
-
-		//========================================
-		/// @brief テクスチャバリアを設定
-		/// @param index テクスチャインデックス
-		/// @param beforeState 遷移前の状態
-		/// @param afterState 遷移後の状態
-		void SetTextureBarrier(uint32_t index, D3D12_RESOURCE_STATES beforeState, D3D12_RESOURCE_STATES afterState);
 
 		void TransitionPostEffectResource(
 			PostEffectResourceSlot slot,
@@ -168,10 +140,31 @@ namespace MagEngine {
 			D3D12_RESOURCE_STATES afterState);
 
 		[[nodiscard]]
-		uint32_t CountEnabledEffects() const;
-
-		[[nodiscard]]
 		static PostEffectResourceSlot ToResourceSlot(uint32_t index);
+
+		///--------------------------------------------------------------
+		/// 内部状態
+		/// @brief 今フレームに掛ける 1 段。pipeline は pipelines_ が所有する
+		struct ActiveEffect {
+			ID3D12PipelineState *pipeline = nullptr;
+			PostEffectParamBlock params{};
+		};
+
+		// NOTE: 定数バッファは 256 バイト境界で段ごとに区切る（D3D12 の CBV 配置要件）。
+		static constexpr size_t kParamStride = 256;
+		static_assert(sizeof(PostEffectParamBlock) == 128 && sizeof(PostEffectParamBlock) <= kParamStride);
+
+		DirectXCore *dxCore_ = nullptr; // 非所有。Initialize で受け取り、Manager より長く生存する
+		PostEffectRegistry registry_;
+		std::vector<Microsoft::WRL::ComPtr<ID3D12PipelineState>> pipelines_; // registry_.All() と同じ並び
+		Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature_;
+		// WARNING: 単一の書込み領域を毎フレーム上書きする。DirectXCore::EndFrame の同フレーム Fence 待機が前提。
+		Microsoft::WRL::ComPtr<ID3D12Resource> paramBuffer_;
+		uint8_t *mappedParams_ = nullptr; // paramBuffer_ の永続マップ先。paramBuffer_ と同じ寿命
+		std::vector<ActiveEffect> active_;
+
+		std::vector<PostEffectResourceTransition> resourceTransitionPlan_;
+		std::vector<PostEffectResourceTransition> resourceTransitions_;
 	};
 
 	inline PostEffectManager::PostEffectResourceSlot PostEffectManager::ToResourceSlot(uint32_t index) {

@@ -14,6 +14,7 @@
 #include "Sprite.h"
 #include "Cloud.h"
 #include "WinApp.h"
+#include "PostEffectManager.h"
 #include <cmath>
 #ifdef _DEBUG
 #include "imgui.h"
@@ -137,8 +138,8 @@ namespace MagEngine {
 	/// 初期化と型の接続
 	void EditorHost::Initialize(const EngineContext &context, const EditorLaunchOptions &options) {
 		context_ = &context; options_ = options;
-		store_ = std::make_unique<EditorDocumentStore>(options.projectRoot, &registry_);
-		panels_ = std::make_unique<EditorPanels>(document_, saved_, history_, session_, registry_, options.projectRoot);
+		store_ = std::make_unique<EditorDocumentStore>(options.projectRoot, &registry_, &context.postEffects->GetRegistry());
+		panels_ = std::make_unique<EditorPanels>(document_, saved_, history_, session_, registry_, options.projectRoot, &context.postEffects->GetRegistry());
 		EditorTypeDescriptor type; type.typeId = "object3d"; type.getBounds = [this](const auto &record) { return Bounds(record); };
 		type.validate = [](const auto &record, std::string &error) {
 			if (!record.settings.empty()) { error = record.name + ": 初期版Object3dの設定はTransform・モデル・表示に限定します"; return false; } return true;
@@ -259,7 +260,7 @@ namespace MagEngine {
 	///=============================================================================
 	/// 実行中の姿勢反映
 	bool EditorHost::TryApplyTransforms(const EditorDocument &document) {
-		if (!hasApplied_ || document.nextId != applied_.nextId || document.objects.size() != applied_.objects.size() ||
+		if (!hasApplied_ || document.nextId != applied_.nextId || document.objects.size() != applied_.objects.size() || document.postEffects != applied_.postEffects ||
 			!IsValidEditorTransform(document.camera)) { return false; }
 		// 外部登録型は独自の姿勢制約を持てるため、通常の検証を通す。
 		for (size_t index = 0; index < document.objects.size(); ++index) {
@@ -569,7 +570,10 @@ namespace MagEngine {
 			{static_cast<float>(window.GetWindowWidth()), static_cast<float>(window.GetWindowHeight())});
 	}
 	void EditorHost::RegisterRenderables(RenderWorld &world) {
+		if (!context_) { return; }
 		const auto &document = hasApplied_ ? applied_ : document_;
+		// NOTE: 画面効果は描画登録と同じフレームの文書を使う。Play 中は実行文書の値になる。
+		context_->postEffects->SetStack(document.postEffects);
 		for (const auto &record : document.objects) { const auto found = objects_.find(record.id); if (record.visible && found != objects_.end()) { found->second->RegisterRenderables(world); } }
 	}
 	void EditorHost::Finalize() {

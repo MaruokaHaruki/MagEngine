@@ -103,6 +103,9 @@ namespace MagEngine {
         std::vector<ObjectContact> GravityContacts(ObjectHandle handle) const;
         /// @brief 生成・破棄の反映まで有効。長期参照にはハンドルを使う。
         MagMath::Transform *TryGetTransform(ObjectHandle handle);
+        /// @brief 実行文書の画面効果（上から順に掛ける）。変更は次の描画で反映し、停止すると編集文書の値に戻る。
+        /// @warning 未登録の ID や範囲外の値を書くと次の反映で検証に失敗し、再生がエラーで止まる。
+        std::vector<PostEffectEntry> &PostEffects() { return document_.postEffects; }
 
         template<class T, class... Args>
         T *AddComponent(ObjectHandle owner, Args &&...args) {

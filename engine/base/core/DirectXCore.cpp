@@ -41,6 +41,10 @@ namespace MagEngine {
 		commandList_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	}
 
+	void DirectXCore::BindPresentRenderTarget() {
+		commandList_->OMSetRenderTargets(1, &swapChainRtvHandles_[currentBackBufferIndex_].cpuHandle, false, &dsvHandle_.cpuHandle);
+	}
+
 	void DirectXCore::SetRenderBarrierRecorder(RenderBarrierRecorder *recorder) {
 		renderBarrierRecorder_ = recorder;
 	}

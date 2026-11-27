@@ -33,7 +33,9 @@ namespace MagEngine {
 	/// 制作画面。参照先とコールバックの所有者はGame側Hostで、解除まで存続する
 	class EditorPanels {
 	public:
-		EditorPanels(EditorDocument &document, EditorDocument &saved, EditorHistory &history, EditorPlaySession &session, EditorTypeRegistry &registry, std::filesystem::path root);
+		/// @param postEffects 非所有。画面効果パネルの候補と項目。nullptr ならパネルは何も表示しない
+		EditorPanels(EditorDocument &document, EditorDocument &saved, EditorHistory &history, EditorPlaySession &session, EditorTypeRegistry &registry, std::filesystem::path root,
+			const PostEffectRegistry *postEffects = nullptr);
 		void Register(EditorUiSystem &system);
 		void Unregister(EditorUiSystem &system);
 		EditorPanelActions actions;
@@ -53,7 +55,10 @@ namespace MagEngine {
 		/// @brief 編集確定前の候補も含む現在の文書
 		EditorDocument &ActiveDocument();
 		/// @brief 終了やモード切替より先に、現在の入力操作を確定する
-		void FinishEditing() { FlushEdit(); }
+		void FinishEditing() {
+			FlushEdit();
+			FinishPostEffectEdit();
+		}
 	private:
 		void DrawToolbar();
 		void DrawFileMenu();
@@ -62,6 +67,9 @@ namespace MagEngine {
 		void DrawAssets();
 		void DrawViewportOverlay(const ViewportRect &rect);
 		void DrawPlayChanges();
+		void DrawPostEffects();
+		/// @brief ドラッグ中の画面効果の値を 1 操作として履歴へ確定する。編集中でなければ何もしない
+		void FinishPostEffectEdit();
 		void Commit(EditorDocument candidate);
 		void TrackEdit(bool changed, const EditorDocument &before, std::string_view property);
 		/// @brief 変更をプレビューし、再生時は物理制約を適用する。履歴は操作確定時に記録する。
@@ -93,5 +101,8 @@ namespace MagEngine {
 		MagMath::Matrix4x4 renderedCameraWorld_{};
 		MagMath::Vector2 renderedSpriteCanvasSize_{};
 		EditorUiSystem *system_ = nullptr; // 非所有。Unregisterで参照とコールバックを解除する
+		const PostEffectRegistry *postEffects_ = nullptr; // 非所有。Host が渡す Framework 所有の登録簿
+		std::vector<PostEffectEntry> postEffectEditStart_; // ドラッグ開始時の値。postEffectEditing_ の間だけ有効
+		bool postEffectEditing_ = false;
 	};
 }

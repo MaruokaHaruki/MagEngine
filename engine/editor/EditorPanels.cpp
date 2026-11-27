@@ -16,11 +16,14 @@
 #include <cstring>
 #include <array>
 #include <utility>
+#include <cstddef>
+#include <optional>
 #endif
 
 namespace MagEngine {
-	EditorPanels::EditorPanels(EditorDocument &d, EditorDocument &s, EditorHistory &h, EditorPlaySession &p, EditorTypeRegistry &r, std::filesystem::path root)
-		: document_(d), saved_(s), history_(h), session_(p), registry_(r), root_(std::move(root)) {}
+	EditorPanels::EditorPanels(EditorDocument &d, EditorDocument &s, EditorHistory &h, EditorPlaySession &p, EditorTypeRegistry &r, std::filesystem::path root,
+		const PostEffectRegistry *postEffects)
+		: document_(d), saved_(s), history_(h), session_(p), registry_(r), root_(std::move(root)), postEffects_(postEffects) {}
 	EditorDocument &EditorPanels::ActiveDocument() { return session_.IsRunning() ? session_.Runtime() : document_; }
 #ifdef _DEBUG
 	namespace {
@@ -59,9 +62,10 @@ namespace MagEngine {
         system.RegisterPanel("authoring.inspector", "設定", EditorUiCategory::Authoring, EditorPanelScope::Engine, EditorDockRegion::Right, true, [this] { DrawInspector(); });
         system.RegisterPanel("authoring.assets", "資産", EditorUiCategory::Authoring, EditorPanelScope::Engine, EditorDockRegion::Bottom, true, [this] { DrawAssets(); });
         system.RegisterPanel("authoring.playchanges", "再生変更の反映", EditorUiCategory::Tools, EditorPanelScope::Engine, EditorDockRegion::Bottom, false, [this] { DrawPlayChanges(); });
+        system.RegisterPanel("authoring.posteffects", "画面効果", EditorUiCategory::Authoring, EditorPanelScope::Engine, EditorDockRegion::Right, true, [this] { DrawPostEffects(); });
     }
     void EditorPanels::Unregister(EditorUiSystem &system) {
-        for (const char *id : {"authoring.objects", "authoring.inspector", "authoring.assets", "authoring.playchanges"}) { system.UnregisterPanel(id); }
+        for (const char *id : {"authoring.objects", "authoring.inspector", "authoring.assets", "authoring.posteffects", "authoring.playchanges"}) { system.UnregisterPanel(id); }
         system.SetToolbar({}); system.SetFileMenu({}); system.SetBeforeLayoutChange({}); system.SetAdditionalMessages({}); system.GetViewport().SetOverlay({}); system_ = nullptr;
 		renderedDocument_ = nullptr;
     }
@@ -411,6 +415,110 @@ namespace MagEngine {
 		}
 	}
 	///=============================================================================
+	/// 画面効果
+	void EditorPanels::DrawPostEffects() {
+		if (!postEffects_) { return; }
+		// NOTE: 再生中の変更は停止時に破棄されるため、編集は停止中に限る（C++ からの変更は World::PostEffects）。
+		const bool running = session_.IsRunning();
+		if (running) { ImGui::TextWrapped("再生中は編集できません。停止してから変更してください。"); }
+		ImGui::BeginDisabled(running);
+
+		//========================================
+		// 追加
+		const bool full = document_.postEffects.size() >= kMaxPostEffectStack;
+		ImGui::BeginDisabled(full);
+		if (ImGui::BeginCombo("追加", full ? "上限に達しています" : "画面効果を選ぶ")) {
+			for (const auto &descriptor : postEffects_->All()) {
+				if (!ImGui::Selectable(descriptor.displayName.c_str())) { continue; }
+				FinishPostEffectEdit();
+				auto candidate = document_;
+				candidate.postEffects.push_back(PostEffectRegistry::CreateDefaultEntry(descriptor));
+				Commit(std::move(candidate));
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::EndDisabled();
+		if (document_.postEffects.empty()) { ImGui::TextDisabled("画面効果はありません。上から順に掛かります。"); }
+
+		//========================================
+		// 一覧（並べ替え・有効切替・削除は 1 操作ずつ履歴へ）
+		std::optional<EditorDocument> structural;
+		for (size_t index = 0; index < document_.postEffects.size(); ++index) {
+			auto &entry = document_.postEffects[index];
+			const auto *descriptor = postEffects_->Find(entry.id);
+			ImGui::PushID(static_cast<int>(index));
+			bool enabled = entry.enabled;
+			if (ImGui::Checkbox("##enabled", &enabled)) {
+				structural = document_;
+				structural->postEffects[index].enabled = enabled;
+			}
+			ImGui::SameLine();
+			const std::string label = std::to_string(index + 1) + ". " + (descriptor ? descriptor->displayName : entry.id + "（未登録）");
+			const bool open = ImGui::TreeNodeEx("##effect", ImGuiTreeNodeFlags_DefaultOpen, "%s", label.c_str());
+			ImGui::SameLine();
+			ImGui::BeginDisabled(index == 0);
+			if (ImGui::ArrowButton("##up", ImGuiDir_Up)) {
+				structural = document_;
+				std::swap(structural->postEffects[index], structural->postEffects[index - 1]);
+			}
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::BeginDisabled(index + 1 == document_.postEffects.size());
+			if (ImGui::ArrowButton("##down", ImGuiDir_Down)) {
+				structural = document_;
+				std::swap(structural->postEffects[index], structural->postEffects[index + 1]);
+			}
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			if (ImGui::SmallButton("削除")) {
+				structural = document_;
+				structural->postEffects.erase(structural->postEffects.begin() + static_cast<std::ptrdiff_t>(index));
+			}
+
+			//========================================
+			// 調整項目（ドラッグ中は文書を直接更新して見た目に反映し、離した時点で 1 操作に確定する）
+			if (open && descriptor) {
+				const auto values = PostEffectRegistry::Resolve(*descriptor, entry);
+				for (size_t slot = 0; slot < descriptor->params.size(); ++slot) {
+					const auto &param = descriptor->params[slot];
+					auto value = values[slot];
+					bool changed = false;
+					if (param.kind == PostEffectParamKind::Color) {
+						changed = ImGui::ColorEdit4(param.label.c_str(), value.data());
+					} else {
+						const float speed = (param.maxValue - param.minValue) / 200.0f;
+						changed = ImGui::DragFloat(param.label.c_str(), &value[0], speed, param.minValue, param.maxValue, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+					}
+					if (changed) {
+						if (!postEffectEditing_) {
+							postEffectEditStart_ = document_.postEffects;
+							postEffectEditing_ = true;
+						}
+						entry.params[param.name] = value;
+					}
+					if (ImGui::IsItemDeactivated()) { FinishPostEffectEdit(); }
+				}
+			}
+			if (open) { ImGui::TreePop(); }
+			ImGui::PopID();
+		}
+		ImGui::EndDisabled();
+		if (structural) {
+			FinishPostEffectEdit();
+			Commit(std::move(*structural));
+		}
+	}
+
+	void EditorPanels::FinishPostEffectEdit() {
+		if (!postEffectEditing_) { return; }
+		postEffectEditing_ = false;
+		auto candidate = document_;
+		// 履歴の変更前を開始時の値に戻してから、1 操作として確定する。
+		document_.postEffects = std::move(postEffectEditStart_);
+		postEffectEditStart_.clear();
+		if (candidate.postEffects != document_.postEffects) { Commit(std::move(candidate)); }
+	}
+	///=============================================================================
 	/// シーン画像と選択・軸操作
 	void EditorPanels::DrawViewportOverlay(const ViewportRect &rect) {
         imageRect_ = rect;
@@ -598,5 +706,6 @@ namespace MagEngine {
 	void EditorPanels::Register(EditorUiSystem &) {}
 	void EditorPanels::Unregister(EditorUiSystem &) {}
 	void EditorPanels::FlushEdit(bool) {}
+	void EditorPanels::FinishPostEffectEdit() {}
 #endif
 }
