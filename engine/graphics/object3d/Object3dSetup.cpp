@@ -7,6 +7,7 @@
  * \note
  *********************************************************************/
 #include "Object3dSetup.h"
+#include "RootSignatureBuilder.h"
 #include "Logger.h"
 #include "engine/render/pipeline/PipelineBuilder.h"
 using namespace Logger;
@@ -40,89 +41,19 @@ namespace MagEngine {
 	///=============================================================================
 	///						 ルートシグネイチャーの作成
 	void Object3dSetup::CreateRootSignature() {
-		D3D12_ROOT_SIGNATURE_DESC descriptionRootSignature{};
-		descriptionRootSignature.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-
-		D3D12_DESCRIPTOR_RANGE descriptorRange[2] = {};
-		// 通常テクスチャ用
-		descriptorRange[0].BaseShaderRegister = 0;
-		descriptorRange[0].NumDescriptors = 1;
-		descriptorRange[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-		descriptorRange[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
-		// 環境マップテクスチャ用
-		descriptorRange[1].BaseShaderRegister = 1;
-		descriptorRange[1].NumDescriptors = 1;
-		descriptorRange[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-		descriptorRange[1].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
-		// ルートパラメータを8つに変更（環境マップ用に1つ追加）
-		D3D12_ROOT_PARAMETER rootParameters[8] = {};
-		rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		rootParameters[0].Descriptor.ShaderRegister = 0;
-
-		rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
-		rootParameters[1].Descriptor.ShaderRegister = 0;
-
-		// 通常テクスチャ
-		rootParameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-		rootParameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		rootParameters[2].DescriptorTable.pDescriptorRanges = &descriptorRange[0];
-		rootParameters[2].DescriptorTable.NumDescriptorRanges = 1;
-
-		rootParameters[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		rootParameters[3].Descriptor.ShaderRegister = 1;
-
-		rootParameters[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		rootParameters[4].Descriptor.ShaderRegister = 2;
-
-		// ポイントライト用のパラメータ
-		rootParameters[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		rootParameters[5].Descriptor.ShaderRegister = 3;
-
-		// スポットライト用のパラメータ
-		rootParameters[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		rootParameters[6].Descriptor.ShaderRegister = 4;
-
-		// 環境マップテクスチャ用のパラメータ
-		rootParameters[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-		rootParameters[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		rootParameters[7].DescriptorTable.pDescriptorRanges = &descriptorRange[1];
-		rootParameters[7].DescriptorTable.NumDescriptorRanges = 1;
-
-		descriptionRootSignature.pParameters = rootParameters;
-		descriptionRootSignature.NumParameters = _countof(rootParameters);
-
-		D3D12_STATIC_SAMPLER_DESC staticSamplers[1] = {};
-		staticSamplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-		staticSamplers[0].AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-		staticSamplers[0].AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-		staticSamplers[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-		staticSamplers[0].ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-		staticSamplers[0].MaxLOD = D3D12_FLOAT32_MAX;
-		staticSamplers[0].ShaderRegister = 0;
-		staticSamplers[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		descriptionRootSignature.pStaticSamplers = staticSamplers;
-		descriptionRootSignature.NumStaticSamplers = _countof(staticSamplers);
-
-		Microsoft::WRL::ComPtr<ID3DBlob> signatureBlob = nullptr;
-		Microsoft::WRL::ComPtr<ID3DBlob> errorBlob = nullptr;
-		HRESULT hr = D3D12SerializeRootSignature(&descriptionRootSignature, D3D_ROOT_SIGNATURE_VERSION_1, &signatureBlob, &errorBlob);
-		if(FAILED(hr)) {
-			throw std::runtime_error(reinterpret_cast<char *>( errorBlob->GetBufferPointer() ));
-		}
-
-		hr = dxCore_->GetDevice()->CreateRootSignature(0, signatureBlob->GetBufferPointer(), signatureBlob->GetBufferSize(), IID_PPV_ARGS(&rootSignature_));
-		if(FAILED(hr)) {
-			throw std::runtime_error("Failed to create root signature");
-		}
-		Log("Object3d Root signature created successfully :), LogLevel::SUCCESS");
+		// NOTE: 追加順がルートパラメーター番号。Object3d::Draw の SetGraphicsRoot* の番号と一致させる。
+		rootSignature_ = RootSignatureBuilder{}
+			.AddCbv(0, D3D12_SHADER_VISIBILITY_PIXEL) // 0: b0 マテリアル
+			.AddCbv(0, D3D12_SHADER_VISIBILITY_VERTEX) // 1: b0 変換行列
+			.AddSrvTable(0, D3D12_SHADER_VISIBILITY_PIXEL) // 2: t0 テクスチャ
+			.AddCbv(1, D3D12_SHADER_VISIBILITY_PIXEL) // 3: b1 並行光源
+			.AddCbv(2, D3D12_SHADER_VISIBILITY_PIXEL) // 4: b2 カメラ
+			.AddCbv(3, D3D12_SHADER_VISIBILITY_PIXEL) // 5: b3 点光源
+			.AddCbv(4, D3D12_SHADER_VISIBILITY_PIXEL) // 6: b4 スポットライト
+			.AddSrvTable(1, D3D12_SHADER_VISIBILITY_PIXEL) // 7: t1 環境マップ
+			.AddStaticSampler(RootSignatureBuilder::LinearSampler(D3D12_TEXTURE_ADDRESS_MODE_WRAP))
+			.Build(*dxCore_->GetDevice().Get());
+		Log("Object3d Root signature created successfully :)", LogLevel::Success);
 	}
 
 	///=============================================================================

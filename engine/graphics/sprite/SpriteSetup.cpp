@@ -7,6 +7,7 @@
  * \note   スプライト描画に必要なグラフィックスパイプラインを構築
  *********************************************************************/
 #include "SpriteSetup.h"
+#include "RootSignatureBuilder.h"
 #include "Logger.h"
 #include "engine/render/pipeline/PipelineBuilder.h"
 
@@ -62,90 +63,14 @@ namespace MagEngine {
 	///--------------------------------------------------------------
 	///                    ルートシグネチャの作成
 	void SpriteSetup::CreateRootSignature() {
-		//---------------------------------------
-		// RootSignatureの記述子を作成
-		D3D12_ROOT_SIGNATURE_DESC descriptionRootSignature{};
-		descriptionRootSignature.Flags =
-			D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-
-		//---------------------------------------
-		// DescriptorRange（テクスチャ用）の設定
-		D3D12_DESCRIPTOR_RANGE descriptorRange{};
-		descriptorRange.BaseShaderRegister = 0;	  // t0から始まる
-		descriptorRange.NumDescriptors = 1;		  // 1つのテクスチャ
-		descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;	  // SRV（ShaderResourceView）
-		descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
-		//---------------------------------------
-		// RootParameter（4つ）の設定
-		D3D12_ROOT_PARAMETER rootParameters[4]{};
-
-		// b0: Material（マテリアル定数バッファ）
-		rootParameters[SpriteRootParameterBinding::kMaterial].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[SpriteRootParameterBinding::kMaterial].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		rootParameters[SpriteRootParameterBinding::kMaterial].Descriptor.ShaderRegister = 0;	  // b0
-
-		// b0: TransformationMatrix（変換行列定数バッファ）
-		rootParameters[SpriteRootParameterBinding::kTransformation].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[SpriteRootParameterBinding::kTransformation].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
-		rootParameters[SpriteRootParameterBinding::kTransformation].Descriptor.ShaderRegister = 0;	  // b0
-
-		// t0: Texture（テクスチャ）
-		rootParameters[SpriteRootParameterBinding::kTexture].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-		rootParameters[SpriteRootParameterBinding::kTexture].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		rootParameters[SpriteRootParameterBinding::kTexture].DescriptorTable.pDescriptorRanges = &descriptorRange;
-		rootParameters[SpriteRootParameterBinding::kTexture].DescriptorTable.NumDescriptorRanges = 1;
-
-		// b1: DirectionalLight（ライト定数バッファ - 将来の拡張用）
-		rootParameters[SpriteRootParameterBinding::kDirectionalLight].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[SpriteRootParameterBinding::kDirectionalLight].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		rootParameters[SpriteRootParameterBinding::kDirectionalLight].Descriptor.ShaderRegister = 1;	  // b1
-
-		descriptionRootSignature.pParameters = rootParameters;
-		descriptionRootSignature.NumParameters = 4;
-
-		//---------------------------------------
-		// Sampler（サンプラー）の設定
-		D3D12_STATIC_SAMPLER_DESC staticSamplers{};
-		staticSamplers.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;	  // リニアフィルタリング
-		staticSamplers.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;	  // U方向ラップ
-		staticSamplers.AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;	  // V方向ラップ
-		staticSamplers.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;	  // W方向ラップ
-		staticSamplers.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-		staticSamplers.MaxLOD = D3D12_FLOAT32_MAX;
-		staticSamplers.ShaderRegister = 0;	  // s0
-		staticSamplers.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-
-		descriptionRootSignature.pStaticSamplers = &staticSamplers;
-		descriptionRootSignature.NumStaticSamplers = 1;
-
-		//---------------------------------------
-		// シリアライズしてバイナリに変換
-		Microsoft::WRL::ComPtr<ID3DBlob> signatureBlob = nullptr;
-		Microsoft::WRL::ComPtr<ID3DBlob> errorBlob = nullptr;
-
-		HRESULT hr = D3D12SerializeRootSignature(
-			&descriptionRootSignature,
-			D3D_ROOT_SIGNATURE_VERSION_1,
-			&signatureBlob,
-			&errorBlob);
-
-		if (FAILED(hr)) {
-			throw std::runtime_error(reinterpret_cast<char *>(errorBlob->GetBufferPointer()));
-		}
-
-		//---------------------------------------
-		// バイナリを元にルートシグネチャを生成
-		hr = dxCore_->GetDevice()->CreateRootSignature(
-			0,
-			signatureBlob->GetBufferPointer(),
-			signatureBlob->GetBufferSize(),
-			IID_PPV_ARGS(&rootSignature_));
-
-		if (FAILED(hr)) {
-			throw std::runtime_error("ENGINE MESSAGE: Sprite failed to create root signature");
-		}
-
+		// NOTE: 追加順がルートパラメーター番号。SpriteRootParameterBinding の値と一致させる。
+		rootSignature_ = RootSignatureBuilder{}
+			.AddCbv(0, D3D12_SHADER_VISIBILITY_PIXEL) // kMaterial: b0 マテリアル
+			.AddCbv(0, D3D12_SHADER_VISIBILITY_VERTEX) // kTransformation: b0 変換行列
+			.AddSrvTable(0, D3D12_SHADER_VISIBILITY_PIXEL) // kTexture: t0 テクスチャ
+			.AddCbv(1, D3D12_SHADER_VISIBILITY_PIXEL) // kDirectionalLight: b1 並行光源
+			.AddStaticSampler(RootSignatureBuilder::LinearSampler(D3D12_TEXTURE_ADDRESS_MODE_WRAP))
+			.Build(*dxCore_->GetDevice().Get());
 		Log("Sprite root signature created successfully", LogLevel::Success);
 	}
 

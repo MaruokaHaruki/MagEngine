@@ -91,7 +91,38 @@ namespace {
 	}
 
 	/// @brief 実機 D3D12 の制作回帰。転送用の検証データと描画実体を短いフレーム列で使う。
+	/// @brief 作品専用パスへ渡す描画対象の例。フレーム番号だけを持つ
+	struct CustomPassItem {
+		int frame = 0;
+	};
+
+	/// @brief 汎用一覧から自分の型の対象だけを受け取れるか数える作品専用パス
+	class CustomCountingPass final : public MagEngine::IRenderPass {
+	public:
+		explicit CustomCountingPass(int &executedItems) : executedItems_(executedItems) {}
+		void Execute(MagEngine::RenderContext &, const MagEngine::RenderWorld &renderWorld) override {
+			executedItems_ += static_cast<int>(renderWorld.GetCustom<CustomPassItem>().size());
+		}
+	private:
+		int &executedItems_; // 回帰アプリが所有し、Renderer より長く生存する
+	};
+
 	class ProductionRegression final : public MagEngine::MagFramework {
+		void RegisterApplicationRenderPasses(MagEngine::Renderer &renderer) override {
+			using namespace MagEngine;
+			const auto customId = static_cast<RenderPassId>(static_cast<uint8_t>(RenderPassId::FirstCustom) + 1);
+			renderer.AddPass(RenderPassEntry{customId, RenderPhase::Overlay, 500, true,
+				{{RenderResourceId::SceneColor, RenderResourceAccess::ReadWrite, RenderResourceState::RenderTarget}},
+				std::make_unique<CustomCountingPass>(customPassItems_)});
+			bool rejected = false;
+			try {
+				renderer.AddPass(RenderPassEntry{customId, RenderPhase::Overlay, 501, true, {}, std::make_unique<CustomCountingPass>(customPassItems_)});
+			} catch (const std::invalid_argument &) {
+				rejected = true;
+			}
+			Require(rejected, "Duplicate render pass id was accepted in Release");
+		}
+
 		void InitializeApplication() override {
 			auto &textures = *textureManager_;
 			engineContext_.modelManager->LoadModel("multiMaterial.obj");
@@ -209,6 +240,8 @@ namespace {
 				Require(count == 1 && bytes > 0, "Scene replacement released an unsubmitted upload");
 			}
 			if (frames_ == 3) {
+				// NOTE: 3 フレーム描画済み。毎フレーム 2 件を足し、Clear されていれば累計は 6 件になる。
+				Require(customPassItems_ == 6, "Custom render pass did not receive exactly this frame's items");
 				Require(textureManager_->GetSrvHandleGPU("RegressionScene.bmp").ptr != 0,
 					"Scene replacement texture did not survive its fence");
 			}
@@ -230,6 +263,8 @@ namespace {
 			modelObject_.RegisterRenderables(renderWorld);
 			sprite_->RegisterRenderables(renderWorld);
 			sceneHost_.RegisterRenderables(renderWorld);
+			renderWorld.AddCustom(CustomPassItem{frames_});
+			renderWorld.AddCustom(CustomPassItem{frames_});
 		}
 
 		MagEngine::Object3d modelObject_;
@@ -243,6 +278,7 @@ namespace {
 		std::vector<MagEngine::PostEffectEntry> postEffects_; // 文書を差し替えても維持する画面効果
 		MagEngine::EditorHost sceneHost_;
 		bool initializedSceneHost_ = false;
+		int customPassItems_ = 0; // 作品専用パスが受け取った対象の累計
 		int frames_ = 0;
 	};
 

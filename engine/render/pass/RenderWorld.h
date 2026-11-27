@@ -6,6 +6,10 @@
 
 #include <cstdint>
 #include <optional>
+#include <memory>
+#include <typeindex>
+#include <typeinfo>
+#include <unordered_map>
 #include <vector>
 
 #include "engine/graphics/line/LineRenderMode.h"
@@ -130,7 +134,36 @@ namespace MagEngine {
 		}
 		const std::vector<TextRenderItem> &GetTextItems() const { return textItems_; }
 
+		///--------------------------------------------------------------
+		/// 作品専用パスの描画対象
+		/// @brief 型ごとの一覧へ追加する。独自の RenderPass が GetCustom<T>() で読む。Clear で空にする（容量は再利用）
+		/// @note T は非所有参照と描画条件だけを持つ小さな値にする。参照先は描画終了まで有効であること。
+		template<class T>
+		void AddCustom(const T &item) {
+			auto &bucket = customBuckets_[std::type_index(typeid(T))];
+			if (!bucket) { bucket = std::make_unique<CustomBucket<T>>(); }
+			static_cast<CustomBucket<T> &>(*bucket).items.push_back(item);
+		}
+		/// @brief 今フレームに追加された T の一覧。未追加なら空
+		template<class T>
+		const std::vector<T> &GetCustom() const {
+			static const std::vector<T> empty;
+			const auto found = customBuckets_.find(std::type_index(typeid(T)));
+			return found == customBuckets_.end() ? empty : static_cast<const CustomBucket<T> &>(*found->second).items;
+		}
+
 	private:
+		struct CustomBucketBase {
+			virtual ~CustomBucketBase() = default;
+			virtual void Clear() = 0;
+		};
+		template<class T>
+		struct CustomBucket final : CustomBucketBase {
+			std::vector<T> items;
+			void Clear() override { items.clear(); }
+		};
+		std::unordered_map<std::type_index, std::unique_ptr<CustomBucketBase>> customBuckets_;
+
 		// NOTE: SceneやGameObjectの所有権は持たない。参照先は描画完了までScene側が保持する。
 		std::optional<SkyboxRenderItem> skyboxItem_;
 		std::vector<CloudRenderItem> cloudItems_;

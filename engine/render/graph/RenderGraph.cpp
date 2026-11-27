@@ -84,17 +84,49 @@ namespace MagEngine {
 		uint32_t GetBoundarySequence(RenderTransitionBoundary boundary) {
 			switch(boundary) {
 			case RenderTransitionBoundary::RenderTexturePreDraw:
-				return 10u;
-		case RenderTransitionBoundary::RenderTexturePostDraw:
-			// NOTE: PostOverlay（HUD Line / Particle）の完了後にSceneColorをSRVへ戻す。
-			return 185u;
+				return GetBarrierSequence(RenderBarrierPoint::RenderTexturePreDraw);
+			case RenderTransitionBoundary::RenderTexturePostDraw:
+				return GetBarrierSequence(RenderBarrierPoint::RenderTexturePostDraw);
 			case RenderTransitionBoundary::BeginPresentRenderTarget:
-				return 166u;
+				return GetBarrierSequence(RenderBarrierPoint::BeginPresentRenderTarget);
 			case RenderTransitionBoundary::BeforePresent:
-				return 1000u;
+				return GetBarrierSequence(RenderBarrierPoint::BeforePresent);
 			}
 			return 0u;
 		}
+
+		// NOTE: フェーズの帯の幅。帯の先頭から 10 刻みでパスを並べ、帯の間に境界 Barrier を置く。
+		constexpr uint32_t kPhaseBand = 100000u;
+		constexpr uint32_t kFirstPassSequence = 100u;
+		constexpr uint32_t kPassStep = 10u;
+		constexpr uint32_t kBoundaryOffset = 50u;
+
+		uint32_t PhaseBase(RenderPhase phase) {
+			return kFirstPassSequence + static_cast<uint32_t>(phase) * kPhaseBand;
+		}
+	}
+
+	///=============================================================================
+	/// 検証用の時系列番号
+	uint32_t GetPassSequence(RenderPhase phase, size_t sortedIndex) {
+		return PhaseBase(phase) + static_cast<uint32_t>(sortedIndex) * kPassStep;
+	}
+
+	uint32_t GetBarrierSequence(RenderBarrierPoint point) {
+		switch(point) {
+		case RenderBarrierPoint::RenderTexturePreDraw:
+			// Scene の最初のパスより前。
+			return kFirstPassSequence - kBoundaryOffset;
+		case RenderBarrierPoint::RenderTexturePostDraw:
+			// NOTE: PostOverlay（HUD Line / Particle）の完了後、PostProcess の前に SceneColor を SRV へ戻す。
+			return PhaseBase(RenderPhase::PostProcess) - kBoundaryOffset;
+		case RenderBarrierPoint::BeginPresentRenderTarget:
+			// NOTE: PresentColor だけを遷移するため、移行前と同じく Overlay と PostOverlay の間に置く。
+			return PhaseBase(RenderPhase::PostOverlay) - kBoundaryOffset;
+		case RenderBarrierPoint::BeforePresent:
+			return PhaseBase(RenderPhase::PostProcess) + kPhaseBand;
+		}
+		return 0u;
 	}
 
 	bool RenderGraphValidationResult::HasError(RenderGraphValidationError error) const {
@@ -470,7 +502,7 @@ namespace MagEngine {
 		}
 		for(size_t i = 0; i < passes.size(); ++i) {
 			if(passes[i].enabled) {
-				events.push_back(StateEvent{100u + static_cast<uint32_t>(i) * 10u, StateEvent::Kind::Pass, i});
+				events.push_back(StateEvent{GetPassSequence(passes[i].phase, i), StateEvent::Kind::Pass, i});
 			}
 		}
 		std::sort(events.begin(), events.end(), [](const StateEvent &a, const StateEvent &b) {
@@ -585,7 +617,7 @@ namespace MagEngine {
 				continue;
 			}
 
-			const uint32_t passSequence = 100u + static_cast<uint32_t>(sortedIndex) * 10u;
+			const uint32_t passSequence = GetPassSequence(pass.phase, sortedIndex);
 			for(const RenderPassResourceUsage &usage : pass.resourceUsages) {
 				RenderResourceState *state = findState(usage.resource);
 				if(!state || usage.requiredState == RenderResourceState::Unknown) {
@@ -896,7 +928,7 @@ namespace MagEngine {
 				continue;
 			}
 			// NOTE: 手動Barrierの前後関係を崩さずに検証するため、現在の固定実行順を検証用シーケンスに写す。
-			const uint32_t sequence = 100u + static_cast<uint32_t>(i) * 10u;
+			const uint32_t sequence = GetPassSequence(passes[i].phase, i);
 			events.push_back(StateEvent{sequence, StateEvent::Kind::Pass, i});
 		}
 

@@ -123,17 +123,6 @@ namespace MagEngine {
 	}
 
 	uint32_t RenderBarrierRecorder::GetSequence(RenderBarrierPoint point) const {
-		switch(point) {
-		case RenderBarrierPoint::RenderTexturePreDraw:
-			return 10;
-		case RenderBarrierPoint::RenderTexturePostDraw:
-			// NOTE: PostOverlay（HUD Line / Particle）の完了後に実行される境界。
-			return 185;
-		case RenderBarrierPoint::BeginPresentRenderTarget:
-			return 166;
-		case RenderBarrierPoint::BeforePresent:
-			return 1000;
-		}
-		return 0;
+		return GetBarrierSequence(point);
 	}
 }

@@ -4,6 +4,7 @@
  *********************************************************************/
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -12,6 +13,7 @@
 namespace MagEngine {
 	class RenderBarrierRecorder;
 	enum class RenderPassId : uint8_t;
+	enum class RenderPhase : uint8_t;
 	struct RenderPassEntry;
 
 	enum class RenderResourceId : uint8_t {
@@ -51,6 +53,14 @@ namespace MagEngine {
 		BeginPresentRenderTarget,
 		BeforePresent,
 	};
+
+	///=============================================================================
+	/// 検証用の時系列番号
+	/// @brief パスの時系列番号。フェーズごとに帯を分け、パスを足しても境界 Barrier との前後関係が変わらない
+	/// @param sortedIndex フェーズ・順序で並べた全パス中の位置（1 フェーズ 10000 パス未満）
+	uint32_t GetPassSequence(RenderPhase phase, size_t sortedIndex);
+	/// @brief 手動 Barrier の境界の時系列番号。GetPassSequence と同じ尺度で、フェーズの帯の間に置く
+	uint32_t GetBarrierSequence(RenderBarrierPoint point);
 
 	/// @brief パスが論理リソースを読み書きする条件と、そのとき要求する状態。
 	struct RenderPassResourceUsage {

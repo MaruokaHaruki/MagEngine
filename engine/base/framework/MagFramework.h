@@ -86,6 +86,9 @@ namespace MagEngine {
 		/// @brief 利用側の描画対象を登録する
 		/// @note 非所有参照はGPU完了まで有効に保つ。
 		virtual void RegisterApplicationRenderables(RenderWorld &renderWorld) { (void)renderWorld; }
+		/// @brief 作品専用の RenderPass を足す（RenderPassId::FirstCustom 以降の ID を使う）
+		/// @note 描画基盤の初期化中、組み込みパスの登録後・依存関係の構築前に 1 回だけ呼ばれる。EngineContext はまだ未構築。
+		virtual void RegisterApplicationRenderPasses(Renderer &renderer) { (void)renderer; }
 		/// @brief GPU完了後、Engineサービス破棄前に利用側を終了する
 		virtual void FinalizeApplication() {}
 

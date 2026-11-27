@@ -7,6 +7,7 @@
  * \note   デバイス、コマンドキューなどの初期化・管理処理を実装
  *********************************************************************/
 #include "DirectXCore.h"
+#include "RootSignatureBuilder.h"
 #include "engine/render/graph/RenderBarrierRecorder.h"
 #include "engine/render/pipeline/PipelineBuilder.h"
 //========================================
@@ -1100,65 +1101,11 @@ if (FAILED(hr)) { throw std::runtime_error("CreateTextureResource failed: " + st
 	///--------------------------------------------------------------
 	///                        オフスクリーン用のルートシグネチャを生成
 	void DirectXCore::CreateOffScreenRootSignature() {
-		HRESULT hr;
-
-		// ルートシグネチャの設定
-		D3D12_ROOT_SIGNATURE_DESC descriptionRootSignature{};
-		descriptionRootSignature.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-
-		// SRV の Descriptor Range
-		D3D12_DESCRIPTOR_RANGE descriptorRange[1] = {};
-		descriptorRange[0].BaseShaderRegister = 0;													 // t0: Shader Register
-		descriptorRange[0].NumDescriptors = 1;														 // 1つのSRV
-		descriptorRange[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;								 // SRV
-		descriptorRange[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND; // 自動計算
-
-		// Root Parameter: SRV (gTexture)
-		D3D12_ROOT_PARAMETER rootParameters[1] = {};
-		rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-		rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL; // Pixel Shaderで使用
-		// rootParameters[0].DescriptorTable.NumDescriptorRanges = 1; // 1つの範囲
-		// rootParameters[0].DescriptorTable.pDescriptorRanges = &descriptorRange; // SRV の範囲
-
-		rootParameters[0].DescriptorTable.pDescriptorRanges = descriptorRange;			   // Tableの中身の配列を指定
-		rootParameters[0].DescriptorTable.NumDescriptorRanges = _countof(descriptorRange); // Tableで利用する数
-
-		// Static Sampler
-		D3D12_STATIC_SAMPLER_DESC staticSamplers[1] = {};
-		staticSamplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR; // バイリニアフィルタ
-		staticSamplers[0].AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-		staticSamplers[0].AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-		staticSamplers[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-		staticSamplers[0].ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-		staticSamplers[0].MaxLOD = D3D12_FLOAT32_MAX;						// 全MipMap使用
-		staticSamplers[0].ShaderRegister = 0;								// s0: Shader Register
-		staticSamplers[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL; // Pixel Shaderで使用
-
-		// ルートシグネチャの構築
-		descriptionRootSignature.pParameters = rootParameters;				   // ルートパラメーター配列へのポインタ
-		descriptionRootSignature.NumParameters = _countof(rootParameters);	   // 配列の長さ
-		descriptionRootSignature.pStaticSamplers = staticSamplers;			   // サンプラー配列へのポインタ
-		descriptionRootSignature.NumStaticSamplers = _countof(staticSamplers); // サンプラーの数
-
-		// シリアライズしてバイナリにする
-		// D3D12SerializeRootSignatureは、ルートシグネチャをバイナリ形式に変換する関数
-		Microsoft::WRL::ComPtr<ID3DBlob> signatureBlob_ = nullptr;
-		// エラーが発生した場合のBlob
-		Microsoft::WRL::ComPtr<ID3DBlob> errorBlob_ = nullptr;
-		hr = D3D12SerializeRootSignature(&descriptionRootSignature, D3D_ROOT_SIGNATURE_VERSION_1, &signatureBlob_, &errorBlob_);
-		if(FAILED(hr)) {
-			const std::string details = errorBlob_
-				? std::string(static_cast<const char *>(errorBlob_->GetBufferPointer()), errorBlob_->GetBufferSize())
-				: "診断情報なし";
-			throw std::runtime_error(std::format("D3D12SerializeRootSignature failed: HRESULT 0x{:08X} {}", static_cast<uint32_t>(hr), details));
-		}
-
-		// バイナリを元に生成
-		renderTextureRootSignature_ = nullptr;
-		hr = device_->CreateRootSignature(0, signatureBlob_->GetBufferPointer(), signatureBlob_->GetBufferSize(), IID_PPV_ARGS(&renderTextureRootSignature_));
-		if (FAILED(hr)) {
-			throw std::runtime_error(std::format("CreateRootSignature failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr)));
-		}
+		// NOTE: 0: t0 シーン画像（ピクセルシェーダー）、s0 線形サンプラー。失敗時は HRESULT 付きの例外。
+		renderTextureRootSignature_ = RootSignatureBuilder{}
+			.AddSrvTable(0, D3D12_SHADER_VISIBILITY_PIXEL)
+			.AddStaticSampler(RootSignatureBuilder::LinearSampler(D3D12_TEXTURE_ADDRESS_MODE_WRAP))
+			.Build(*device_.Get());
 	}
 
 	///--------------------------------------------------------------

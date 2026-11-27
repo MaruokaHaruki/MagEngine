@@ -12,6 +12,7 @@ namespace MagEngine {
 		particleItems_.clear();
 		nextSpriteSubmissionOrder_ = 0;
 		nextLineSubmissionOrder_ = 0;
+		for (auto &entry : customBuckets_) { entry.second->Clear(); }
 	}
 
 	void RenderWorld::AddOpaque(const OpaqueRenderItem &item) {
