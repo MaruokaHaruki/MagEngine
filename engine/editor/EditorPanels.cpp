@@ -82,6 +82,7 @@ namespace MagEngine {
 		}
 	}
 	void EditorPanels::FlushEdit(bool cancel) {
+		FinishSettingsEdit(cancel);
 		if (!editing_) { return; }
 		editing_ = false; axis_ = -1;
 		const auto *original = FindObject(editStart_, editKey_.objectId);
@@ -327,20 +328,49 @@ namespace MagEngine {
 		ImGui::EndDisabled();
 
 		//========================================
-		// 型固有の設定（記述子の UI が候補を変更したら 1 操作として確定する）
+		// 型固有の設定（ドラッグ中は文書へ直接反映し、操作を離した時点で 1 操作に確定する）
 		object = FindObject(document, selected);
 		current = registry_.Find(object->typeId);
 		if (!current || !current->drawSettings) { return; }
 		auto edited = *object;
 		const EditorSettingsContext context{document, document_, session_.IsRunning()};
-		if (!current->drawSettings(edited, context)) { return; }
-		// 進行中の姿勢操作を先に確定し、その結果へ型の設定だけを重ねる。
-		FlushEdit();
-		auto candidate = document;
-		auto *record = FindObject(candidate, selected);
+		if (current->drawSettings(edited, context)) {
+			std::string previewError;
+			const bool valid = !current->validate || current->validate(edited, previewError);
+			if (valid) {
+				ApplySettingsPreview(std::move(edited));
+			} else {
+				error = previewError;
+			}
+		}
+		// 記述子の UI は複数の部品を持つため、どの部品も操作されていない状態を確定の合図にする。
+		if (settingsEditing_ && !ImGui::IsAnyItemActive()) { FinishSettingsEdit(); }
+	}
+	void EditorPanels::ApplySettingsPreview(EditorObjectRecord edited) {
+		if (!settingsEditing_) {
+			// 進行中の姿勢操作を先に確定し、その結果を変更前として残す。
+			FlushEdit();
+			const auto *original = FindObject(ActiveDocument(), edited.id);
+			if (!original) { return; }
+			settingsEditStart_ = *original;
+			settingsEditing_ = true;
+		}
+		auto *record = FindObject(ActiveDocument(), edited.id);
+		if (!record) { return; }
 		record->settings = std::move(edited.settings);
 		record->modelPath = std::move(edited.modelPath);
-		Commit(std::move(candidate));
+	}
+	void EditorPanels::FinishSettingsEdit(bool cancel) {
+		if (!settingsEditing_) { return; }
+		settingsEditing_ = false;
+		auto &document = ActiveDocument();
+		auto *record = FindObject(document, settingsEditStart_.id);
+		if (!record) { return; }
+		auto candidate = document;
+		// 履歴の変更前を開始時の値に戻してから、1 操作として確定する。取消なら戻すだけ。
+		record->settings = settingsEditStart_.settings;
+		record->modelPath = settingsEditStart_.modelPath;
+		if (!cancel) { Commit(std::move(candidate)); }
 	}
 	void EditorPanels::DrawAssets() {
 		//========================================
@@ -669,5 +699,7 @@ namespace MagEngine {
 	void EditorPanels::Unregister(EditorUiSystem &) {}
 	void EditorPanels::FlushEdit(bool) {}
 	void EditorPanels::FinishPostEffectEdit() {}
+	void EditorPanels::ApplySettingsPreview(EditorObjectRecord) {}
+	void EditorPanels::FinishSettingsEdit(bool) {}
 #endif
 }

@@ -83,6 +83,14 @@ jobs:
           $entries = Get-ChildItem -LiteralPath ../Generated/Release | Where-Object Name -ne '.magengine-runtime-assets'
           Compress-Archive -LiteralPath $entries.FullName -DestinationPath ../Generated/packages/Game-Release.zip -Force
 
+      # 制作回帰。GPU のないランナーでは WARP で動く。梱包後に回し、回帰用 EXE を配布物に混ぜない
+      - name: Production Regression
+        run: |
+          ./tools/Run-ProductionRegression.ps1 `
+            -Configuration $env:CONFIGURATION `
+            -TimeoutSeconds 300 `
+            -MSBuildArgument "/p:PlatformToolset=$env:TOOLSET", "/p:WindowsTargetPlatformVersion=$env:WINDOWS_SDK_VERSION"
+
       # GitHub Release作成
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

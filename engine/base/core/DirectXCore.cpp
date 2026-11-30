@@ -278,8 +278,14 @@ namespace MagEngine {
 	///						使用するアダプタ用変数
 	void DirectXCore::SelectAdapter() {
 		useAdapter_ = nullptr;
+		// NOTE: GPU のある PC で CI と同じ WARP 経路を確かめるため、環境変数で WARP を強制できる。
+		char forceWarp[2]{};
+		size_t forceWarpLength = 0;
+		// 値が長くて ERANGE でも必要長は返るため、空でないことだけを見る。
+		getenv_s(&forceWarpLength, forceWarp, "MAGENGINE_FORCE_WARP");
+		const bool useWarpOnly = forceWarpLength > 1;
 		// 良い順にアダプタを頼む
-		for(UINT i = 0; dxgiFactory_->EnumAdapterByGpuPreference(i,
+		for(UINT i = 0; !useWarpOnly && dxgiFactory_->EnumAdapterByGpuPreference(i,
 			DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&useAdapter_)) !=
 			DXGI_ERROR_NOT_FOUND;
 			i++) {

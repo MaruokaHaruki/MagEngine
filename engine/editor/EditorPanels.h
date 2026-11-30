@@ -70,6 +70,10 @@ namespace MagEngine {
 		void DrawPostEffects();
 		/// @brief ドラッグ中の画面効果の値を 1 操作として履歴へ確定する。編集中でなければ何もしない
 		void FinishPostEffectEdit();
+		/// @brief 型固有の設定の変更を文書へ直接反映する。最初の変更で変更前の配置を記録する
+		void ApplySettingsPreview(EditorObjectRecord edited);
+		/// @brief 型固有の設定の編集を 1 操作として履歴へ確定する。cancel なら変更前へ戻すだけ。編集中でなければ何もしない
+		void FinishSettingsEdit(bool cancel = false);
 		void Commit(EditorDocument candidate);
 		void TrackEdit(bool changed, const EditorDocument &before, std::string_view property);
 		/// @brief 変更をプレビューし、再生時は物理制約を適用する。履歴は操作確定時に記録する。
@@ -104,5 +108,7 @@ namespace MagEngine {
 		const PostEffectRegistry *postEffects_ = nullptr; // 非所有。Host が渡す Framework 所有の登録簿
 		std::vector<PostEffectEntry> postEffectEditStart_; // ドラッグ開始時の値。postEffectEditing_ の間だけ有効
 		bool postEffectEditing_ = false;
+		EditorObjectRecord settingsEditStart_; // 型固有の設定の編集開始時の配置。settingsEditing_ の間だけ有効
+		bool settingsEditing_ = false;
 	};
 }

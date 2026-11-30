@@ -115,6 +115,10 @@ namespace MagEngine {
 		void ImGuiPreDraw();
 		/// @brief ImGuiの更新後処理
 		void ImGuiPostDraw();
+#if ENABLE_IMGUI
+		/// @brief ビューポート用 SRV を、画面効果の現在の出力 RT へ向ける
+		void WriteEditorViewportDescriptor();
+#endif
 		/// @brief Sceneフェーズ描画
 		void OpaqueRender();
 		/// @brief 指定フェーズのRenderPass描画
@@ -151,7 +155,7 @@ namespace MagEngine {
 #if ENABLE_IMGUI
 		std::unique_ptr<ImguiSetup> imguiSetup_;
 		std::unique_ptr<EditorUiSystem> editorUiSystem_;
-		std::array<DescriptorHandle, 2> editorImageDescriptors_{};
+		DescriptorHandle editorViewportDescriptor_{}; // 画面効果の出力 RT を指すビューポート用 SRV。毎フレーム指し直す
 		bool uiFrameOpen_ = false;
 #endif
 		//========================================

@@ -131,10 +131,7 @@ namespace MagEngine {
 						// 予約slot 0を仮定する旧APIは未使用。フォントのSRVを上書きしない。
 						textureManager_->RefreshRenderTextureViews();
 #if ENABLE_IMGUI
-						for (uint32_t i = 0; i < 2; ++i) {
-							D3D12_SHADER_RESOURCE_VIEW_DESC view{}; view.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; view.Texture2D.MipLevels = 1;
-							dxCore_->GetDevice()->CreateShaderResourceView(dxCore_->GetRenderTextureResource(i).Get(), &view, editorImageDescriptors_[i].cpuHandle);
-						}
+						// ビューポート用 SRV は毎フレーム ImGuiPostDraw で作り直すため、ここでは書かない。
 						editorUiSystem_->SetRenderSize(*size);
 #endif
 						win_->GetSurfaceState().Commit(*size);
@@ -334,15 +331,12 @@ namespace MagEngine {
 		///						 各種設定
 #if ENABLE_IMGUI
         // 画像用SRVは永続確保し、SceneColorがPSRへ戻った後のImGui描画から参照する。
-        for (uint32_t i = 0; i < 2; ++i) {
-            editorImageDescriptors_[i] = dxCore_->GetResourceAllocator().Allocate();
-            if (!editorImageDescriptors_[i].IsValid()) { throw std::runtime_error("画像用Descriptorを確保できません"); }
-            D3D12_SHADER_RESOURCE_VIEW_DESC view{}; view.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; view.Texture2D.MipLevels = 1;
-            dxCore_->GetDevice()->CreateShaderResourceView(dxCore_->GetRenderTextureResource(i).Get(), &view, editorImageDescriptors_[i].cpuHandle);
-        }
+        editorViewportDescriptor_ = dxCore_->GetResourceAllocator().Allocate();
+        if (!editorViewportDescriptor_.IsValid()) { throw std::runtime_error("画像用Descriptorを確保できません"); }
+        WriteEditorViewportDescriptor();
         // NOTE: ImGui の画面が BackBuffer を覆うため、画面効果の最終段も中間 RT へ書き、効果後の画像をビューポートに出す。
         postEffectManager_->SetOutputToTexture(true);
-        editorUiSystem_->SetSceneTexture([this] { return editorImageDescriptors_[postEffectManager_->GetOutputIndex()].gpuHandle.ptr; });
+        editorUiSystem_->SetSceneTexture([this] { return editorViewportDescriptor_.gpuHandle.ptr; });
 #endif
 		// ライトマネージャへラインマネージャポインタの受け渡し
 		lightManager_->SetLineManager(lineManager_.get());
@@ -593,9 +587,25 @@ namespace MagEngine {
 		//========================================
 		// COMMENT: デバッグビルドのみ ImGui フレーム終了
 #if ENABLE_IMGUI
-		if (uiFrameOpen_) { imguiSetup_->End(); uiFrameOpen_ = false; }
+		if (!uiFrameOpen_) { return; }
+		// 画面効果の段数で出力 RT が変わるため、このフレームの出力を ImGui の描画直前に指す。
+		WriteEditorViewportDescriptor();
+		imguiSetup_->End();
+		uiFrameOpen_ = false;
 #endif // ENABLE_IMGUI
 	}
+#if ENABLE_IMGUI
+	void MagFramework::WriteEditorViewportDescriptor() {
+		// WARNING: 前フレームの GPU がこの SRV を読み終えていることは EndFrame の同フレーム Fence 待機に依存する。
+		D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+		view.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+		view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+		view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+		view.Texture2D.MipLevels = 1;
+		const auto output = dxCore_->GetRenderTextureResource(postEffectManager_->GetOutputIndex());
+		dxCore_->GetDevice()->CreateShaderResourceView(output.Get(), &view, editorViewportDescriptor_.cpuHandle);
+	}
+#endif // ENABLE_IMGUI
 
 	///=============================================================================
 	///						Sceneフェーズ描画

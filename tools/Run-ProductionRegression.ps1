@@ -2,14 +2,17 @@
 param(
     [ValidateSet('Debug', 'Release')]
     [string[]]$Configuration = @('Debug', 'Release'),
-    [string]$MSBuild = 'msbuild.exe'
+    [string]$MSBuild = 'msbuild.exe',
+    # CI のビルドと同じツールセット・SDK を渡すための追加プロパティ（例：'/p:PlatformToolset=v145'）。
+    [string[]]$MSBuildArgument = @(),
+    [int]$TimeoutSeconds = 60
 )
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $generated = Join-Path (Split-Path -Parent $project) 'Generated'
 foreach ($config in $Configuration) {
-    & $MSBuild (Join-Path $project 'MagEngine.sln') /m /v:minimal "/p:Configuration=$config" /p:Platform=x64 /p:MagEngineRegression=true
+    & $MSBuild (Join-Path $project 'MagEngine.sln') /m /v:minimal "/p:Configuration=$config" /p:Platform=x64 /p:MagEngineRegression=true @MSBuildArgument
     if ($LASTEXITCODE -ne 0) { throw "Regression build failed ($config)" }
 
     $output = Join-Path $generated $config
@@ -25,7 +28,7 @@ foreach ($config in $Configuration) {
     }
     $log = Join-Path $fixture 'regression.log'
     $process = Start-Process -FilePath (Join-Path $output 'MagEngineRegression.exe') -WorkingDirectory $fixture -RedirectStandardOutput $log -WindowStyle Hidden -PassThru
-    if (!$process.WaitForExit(60000)) {
+    if (!$process.WaitForExit($TimeoutSeconds * 1000)) {
         $process.Kill()
         throw "Regression timed out ($config). Fixture: $fixture"
     }
