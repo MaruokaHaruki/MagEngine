@@ -185,7 +185,8 @@ namespace MagEngine {
 		return index == 0 ? PostEffectResourceSlot::Ping : PostEffectResourceSlot::Pong;
 	}
 
-	inline std::vector<PostEffectManager::PostEffectResourceTransition> PostEffectManager::BuildResourceTransitionPlan(uint32_t enabledEffectCount, uint32_t initialInputIndex, bool finalToTexture) const {
+	inline std::vector<PostEffectManager::PostEffectResourceTransition> PostEffectManager::BuildResourceTransitionPlan(
+		uint32_t enabledEffectCount, uint32_t initialInputIndex, bool finalToTexture) const {
 		std::vector<PostEffectResourceTransition> plan;
 		if (enabledEffectCount == 0 || (enabledEffectCount == 1 && !finalToTexture)) {
 			return plan;

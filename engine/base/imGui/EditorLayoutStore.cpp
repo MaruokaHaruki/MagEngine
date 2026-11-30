@@ -37,7 +37,9 @@ namespace MagEngine {
 	/// 同梱ImGuiの配置だけを受け入れる
 	bool ValidateLayout(const EditorLayoutSnapshot &snapshot, std::string &error) {
 		try {
-			if (snapshot.version != 1 || snapshot.imguiVersion != "1.91.9b" || !ValidName(snapshot.name) || snapshot.ini.size() > 1024 * 1024 || snapshot.panelOpen.size() > 128) { throw std::runtime_error("配置名・形式・バージョンまたは容量が不正です"); }
+			const bool supportedFormat = snapshot.version == 1 && snapshot.imguiVersion == "1.91.9b";
+			const bool withinCapacity = snapshot.ini.size() <= 1024 * 1024 && snapshot.panelOpen.size() <= 128;
+			if (!supportedFormat || !ValidName(snapshot.name) || !withinCapacity) { throw std::runtime_error("配置名・形式・バージョンまたは容量が不正です"); }
 			std::istringstream stream(snapshot.ini); std::string line; size_t windows = 0; bool section = false;
 			std::map<unsigned long, unsigned long> parents; std::set<unsigned long> windowDocks;
 			const std::regex idPattern("ID=0x([0-9A-Fa-f]+)"), parentPattern("Parent=0x([0-9A-Fa-f]+)"), dockPattern("DockId=0x([0-9A-Fa-f]+)");
@@ -55,7 +57,9 @@ namespace MagEngine {
 				if (!section) { throw std::runtime_error("配置INIの見出しがありません"); }
 				for (auto it = std::sregex_iterator(line.begin(), line.end(), pairPattern); it != std::sregex_iterator(); ++it) {
 					const auto kind = (*it)[1].str(); const float x = std::stof((*it)[2].str()), y = std::stof((*it)[3].str());
-					if (!std::isfinite(x) || !std::isfinite(y) || std::abs(x) > 100000 || std::abs(y) > 100000 || (kind != "Pos" && (x <= 0 || y <= 0))) { throw std::runtime_error("配置INIの座標や大きさが不正です"); }
+					const bool finite = std::isfinite(x) && std::isfinite(y) && std::abs(x) <= 100000 && std::abs(y) <= 100000;
+					const bool positiveSize = kind == "Pos" || (x > 0 && y > 0);
+					if (!finite || !positiveSize) { throw std::runtime_error("配置INIの座標や大きさが不正です"); }
 				}
 				std::smatch match;
 				if (line.find("DockNode") != std::string::npos || line.find("DockSpace") != std::string::npos) {
@@ -68,7 +72,10 @@ namespace MagEngine {
 			}
 			for (const auto &[id, parent] : parents) {
 				(void)parent; std::set<unsigned long> visited; auto current = id;
-				while (current) { if (!visited.insert(current).second || !parents.contains(current)) { throw std::runtime_error("ドックの親参照が不正か循環しています"); } current = parents.at(current); }
+				while (current) {
+					if (!visited.insert(current).second || !parents.contains(current)) { throw std::runtime_error("ドックの親参照が不正か循環しています"); }
+					current = parents.at(current);
+				}
 			}
 			for (auto id : windowDocks) { if (id && !parents.contains(id)) { throw std::runtime_error("ウィンドウのドック先が存在しません"); } }
 			error.clear(); return true;
@@ -82,14 +89,26 @@ namespace MagEngine {
 			if (!ValidateLayout(value, error)) { return false; }
 			if (std::filesystem::exists(path) && !overwrite) { throw std::runtime_error("同じ名前の配置があります。上書きを確認してください"); }
 			std::filesystem::create_directories(root_);
-			const auto bytes = Json{{"version", value.version}, {"name", value.name}, {"imguiVersion", value.imguiVersion}, {"ini", value.ini}, {"panelOpen", value.panelOpen}, {"selectedLayout", value.selectedLayout}}.dump(2);
+			const auto bytes = Json{
+				{"version", value.version},
+				{"name", value.name},
+				{"imguiVersion", value.imguiVersion},
+				{"ini", value.ini},
+				{"panelOpen", value.panelOpen},
+				{"selectedLayout", value.selectedLayout},
+			}.dump(2);
 			temporary = path; temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
 			HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
 			if (file == INVALID_HANDLE_VALUE) { temporary.clear(); throw std::runtime_error("配置保存の一時ファイルを作れません"); }
-			DWORD written = 0; const bool success = WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) && written == bytes.size() && FlushFileBuffers(file); const bool closed = CloseHandle(file) != 0;
+			DWORD written = 0;
+			const bool wrote = WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) && written == bytes.size();
+			const bool success = wrote && FlushFileBuffers(file);
+			const bool closed = CloseHandle(file) != 0;
 			if (!success || !closed) { throw std::runtime_error("配置の書込に失敗しました"); }
 			const bool exists = std::filesystem::exists(path);
-			const bool replaced = exists && overwrite ? ReplaceFileW(path.c_str(), temporary.c_str(), nullptr, 0, nullptr, nullptr) != 0 : MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH) != 0;
+			const bool replaced = exists && overwrite
+				? ReplaceFileW(path.c_str(), temporary.c_str(), nullptr, 0, nullptr, nullptr) != 0
+				: MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH) != 0;
 			if (!replaced) { throw std::runtime_error("配置ファイルを置換できません"); }
 			error.clear(); return true;
 		} catch (const std::exception &e) { if (!temporary.empty()) { std::error_code ignored; std::filesystem::remove(temporary, ignored); } error = e.what(); return false; }
@@ -97,13 +116,24 @@ namespace MagEngine {
 	bool EditorLayoutStore::Load(const std::filesystem::path &path, EditorLayoutSnapshot &value, std::string &error) const {
 		try {
 			const auto json = Json::parse(Read(path)); EditorLayoutSnapshot candidate;
-			candidate.version = json.at("version").get<int>(); candidate.name = json.at("name").get<std::string>(); candidate.imguiVersion = json.at("imguiVersion").get<std::string>(); candidate.ini = json.at("ini").get<std::string>(); candidate.panelOpen = json.at("panelOpen").get<std::map<std::string, bool>>(); candidate.selectedLayout = json.at("selectedLayout").get<std::string>();
+			candidate.version = json.at("version").get<int>();
+			candidate.name = json.at("name").get<std::string>();
+			candidate.imguiVersion = json.at("imguiVersion").get<std::string>();
+			candidate.ini = json.at("ini").get<std::string>();
+			candidate.panelOpen = json.at("panelOpen").get<std::map<std::string, bool>>();
+			candidate.selectedLayout = json.at("selectedLayout").get<std::string>();
 			if (!ValidateLayout(candidate, error)) { return false; } value = std::move(candidate); error.clear(); return true;
 		} catch (const std::exception &e) { error = e.what(); return false; }
 	}
 	bool EditorLayoutStore::SaveNamed(const EditorLayoutSnapshot &value, bool overwrite, std::string &error) {
 		const auto path = root_ / (EditorLayoutKey(value.name) + ".json");
-		if (std::filesystem::exists(path)) { EditorLayoutSnapshot existing; if (!Load(path, existing, error) || existing.name != value.name) { error = "保存名の衝突か既存配置の破損を検出しました"; return false; } }
+		if (std::filesystem::exists(path)) {
+			EditorLayoutSnapshot existing;
+			if (!Load(path, existing, error) || existing.name != value.name) {
+				error = "保存名の衝突か既存配置の破損を検出しました";
+				return false;
+			}
+		}
 		return Save(path, value, overwrite, error);
 	}
 	bool EditorLayoutStore::LoadNamed(std::string_view name, EditorLayoutSnapshot &value, std::string &error) {
@@ -120,6 +150,18 @@ namespace MagEngine {
 		}
 		if (ec) { error = "配置一覧を読めません"; } std::sort(result.begin(), result.end()); return result;
 	}
-	bool EditorLayoutStore::SaveSession(std::string_view mode, const EditorLayoutSnapshot &value, std::string &error) { if (mode != "edit" && mode != "game") { error = "起動モードが不正です"; return false; } return Save(root_ / ("session-" + std::string(mode) + ".json"), value, true, error); }
-	bool EditorLayoutStore::LoadSession(std::string_view mode, EditorLayoutSnapshot &value, std::string &error) { if (mode != "edit" && mode != "game") { error = "起動モードが不正です"; return false; } return Load(root_ / ("session-" + std::string(mode) + ".json"), value, error); }
+	bool EditorLayoutStore::SaveSession(std::string_view mode, const EditorLayoutSnapshot &value, std::string &error) {
+		if (mode != "edit" && mode != "game") {
+			error = "起動モードが不正です";
+			return false;
+		}
+		return Save(root_ / ("session-" + std::string(mode) + ".json"), value, true, error);
+	}
+	bool EditorLayoutStore::LoadSession(std::string_view mode, EditorLayoutSnapshot &value, std::string &error) {
+		if (mode != "edit" && mode != "game") {
+			error = "起動モードが不正です";
+			return false;
+		}
+		return Load(root_ / ("session-" + std::string(mode) + ".json"), value, error);
+	}
 }

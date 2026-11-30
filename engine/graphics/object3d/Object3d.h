@@ -204,7 +204,8 @@ namespace MagEngine {
          * \param  decay 減衰の度合い
          * \param  angle スポットライトの角度（ラジアン）
          */
-        void SetSpotLight(const MagMath::Vector4 &color, const MagMath::Vector3 &position, const MagMath::Vector3 &direction, float intensity, float distance = 15.0f, float decay = 2.0f, float angle = 0.5f) {
+        void SetSpotLight(const MagMath::Vector4 &color, const MagMath::Vector3 &position, const MagMath::Vector3 &direction, float intensity,
+            float distance = 15.0f, float decay = 2.0f, float angle = 0.5f) {
             spotLightData_->color = color;
             spotLightData_->position = position;
             spotLightData_->direction = direction;

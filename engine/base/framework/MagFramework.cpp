@@ -304,8 +304,8 @@ namespace MagEngine {
 		// トレイルエフェクトセットアップにSrvSetupを設定
 		trailEffectSetup_->SetSrvSetup(srvSetup_.get());
 		// NOTE: Scene/Overlay/PostOverlay/PostProcessの順に実行し、Present前の合成までPassで管理する。
-		renderer_.Initialize(*skyboxSetup_, *object3dSetup_, *cloudSetup_, *trailEffectSetup_, *spriteSetup_, *particleSetup_, *lineManager_, *dxCore_, *postEffectManager_, *textureManager_,
-			[this](Renderer &renderer) { RegisterApplicationRenderPasses(renderer); });
+		renderer_.Initialize(*skyboxSetup_, *object3dSetup_, *cloudSetup_, *trailEffectSetup_, *spriteSetup_, *particleSetup_, *lineManager_, *dxCore_,
+			*postEffectManager_, *textureManager_, [this](Renderer &renderer) { RegisterApplicationRenderPasses(renderer); });
 
 		///--------------------------------------------------------------
 		///						 トレイルエフェクトマネージャ

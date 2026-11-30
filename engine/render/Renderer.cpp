@@ -107,8 +107,9 @@ namespace MagEngine {
 		return "Unknown";
 	}
 
-	void Renderer::Initialize(SkyboxSetup &skyboxSetup, Object3dSetup &object3dSetup, CloudSetup &cloudSetup, TrailEffectSetup &trailEffectSetup, SpriteSetup &spriteSetup, ParticleSetup &particleSetup, LineManager &lineManager, DirectXCore &dxCore, PostEffectManager &postEffectManager, TextureManager &textureManager,
-		const std::function<void(Renderer &)> &addPasses) {
+	void Renderer::Initialize(SkyboxSetup &skyboxSetup, Object3dSetup &object3dSetup, CloudSetup &cloudSetup, TrailEffectSetup &trailEffectSetup,
+		SpriteSetup &spriteSetup, ParticleSetup &particleSetup, LineManager &lineManager, DirectXCore &dxCore,
+		PostEffectManager &postEffectManager, TextureManager &textureManager, const std::function<void(Renderer &)> &addPasses) {
 		renderPasses_.clear();
 		renderTransitionExecutor_.reset();
 		renderGraph_ = RenderGraph{};

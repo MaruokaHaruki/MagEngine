@@ -239,8 +239,26 @@ namespace MagEngine {
 			} else if (known != knownFiles_.end()) {
 				throw std::runtime_error("保存先が外部で削除されています。別名保存してください");
 			}
-			Json json{{"version", kDocumentVersion}, {"nextId", document.nextId}, {"camera", Transform(document.camera)}, {"postEffects", EncodePostEffects(document.postEffects)}, {"objects", Json::array()}};
-			for (const auto &o : document.objects) { json["objects"].push_back({{"id", o.id}, {"name", o.name}, {"type", o.typeId}, {"model", o.modelPath}, {"visible", o.visible}, {"transform", Transform(o.transform)}, {"settings", o.settings}, {"tags", o.tags}, {"physics", EncodeObjectPhysics(o.physics)}}); }
+			Json json{
+				{"version", kDocumentVersion},
+				{"nextId", document.nextId},
+				{"camera", Transform(document.camera)},
+				{"postEffects", EncodePostEffects(document.postEffects)},
+				{"objects", Json::array()},
+			};
+			for (const auto &o : document.objects) {
+				json["objects"].push_back({
+					{"id", o.id},
+					{"name", o.name},
+					{"type", o.typeId},
+					{"model", o.modelPath},
+					{"visible", o.visible},
+					{"transform", Transform(o.transform)},
+					{"settings", o.settings},
+					{"tags", o.tags},
+					{"physics", EncodeObjectPhysics(o.physics)},
+				});
+			}
 			const auto bytes = json.dump(2);
 			std::filesystem::create_directories(path.parent_path());
 			// 同名の既存一時ファイルを上書きしない。CREATE_NEWで排他的に作る。
@@ -248,7 +266,8 @@ namespace MagEngine {
 			HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
 			if (file == INVALID_HANDLE_VALUE) { temporary.clear(); throw std::runtime_error("保存用一時ファイルを作成できません"); }
 			DWORD written = 0;
-			const bool complete = bytes.size() <= MAXDWORD && WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) && written == bytes.size() && FlushFileBuffers(file);
+			const bool wrote = bytes.size() <= MAXDWORD && WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
+			const bool complete = wrote && written == bytes.size() && FlushFileBuffers(file);
 			const bool closed = CloseHandle(file) != 0;
 			if (!complete || !closed) { throw std::runtime_error("文書の書込に失敗しました"); }
 			if (exists) {

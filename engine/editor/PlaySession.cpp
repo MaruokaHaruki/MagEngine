@@ -102,7 +102,8 @@ namespace MagEngine {
 		error.clear(); return true;
 	}
 	void PlaySession::DiscardPending() { if (!running_) { pending_.clear(); } }
-	bool CommitEditorProperty(SceneDocument &document, EditorHistory &history, PlaySession *session, const EditorPropertyKey &key, const nlohmann::json &before, const nlohmann::json &after, bool cancel, std::string &error) {
+	bool CommitEditorProperty(SceneDocument &document, EditorHistory &history, PlaySession *session, const EditorPropertyKey &key,
+		const nlohmann::json &before, const nlohmann::json &after, bool cancel, std::string &error) {
 		auto *object = FindObject(document, key.objectId);
 		if (!object) { error = "編集中の対象が存在しません"; return false; }
 		// 固定軸などで結果が変わらなければ、実行中の姿勢を明示編集として保存しない。

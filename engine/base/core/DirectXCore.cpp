@@ -180,7 +180,10 @@ namespace MagEngine {
 			// 候補は交換前に生成する。Descriptorは既存のスロットへ書き直す。
 			auto depth = CreateDepthStencilTextureResource(size.width, size.height);
 			std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, 2> colors;
-			for (auto &color : colors) color = CreateRenderTextureResource(size.width, size.height, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, {0.298f, 0.427f, 0.698f, 1}, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+			const MagMath::Vector4 clearColor{0.298f, 0.427f, 0.698f, 1};
+			for (auto &color : colors) {
+				color = CreateRenderTextureResource(size.width, size.height, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, clearColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+			}
 			if (!depth || !colors[0] || !colors[1]) { error = "サイズ依存画像の生成に失敗しました"; return false; }
 			// 前フレームの記録を参照するコマンドリストもリセットしてからDXGIへ渡す。
 			if (FAILED(commandList_->Close())) { error = "リサイズ前のコマンド終了に失敗しました"; return false; }
@@ -199,7 +202,8 @@ namespace MagEngine {
 			viewport_ = {0, 0, static_cast<float>(size.width), static_cast<float>(size.height), 0, 1};
 			scissorRect_ = {0, 0, static_cast<LONG>(size.width), static_cast<LONG>(size.height)};
 			currentBackBufferIndex_ = swapChain_->GetCurrentBackBufferIndex(); renderResourceIndex_ = 0; renderTargetIndex_ = 1;
-			Logger::Log(std::format("Surface {}x{} RTV={} DSV={} SRV={}", size.width, size.height, rtvAllocator_.GetAllocatedCount(), dsvAllocator_.GetAllocatedCount(), resourceAllocator_.GetAllocatedCount()));
+			Logger::Log(std::format("Surface {}x{} RTV={} DSV={} SRV={}", size.width, size.height,
+				rtvAllocator_.GetAllocatedCount(), dsvAllocator_.GetAllocatedCount(), resourceAllocator_.GetAllocatedCount()));
 			return true;
 		} catch (const std::exception &exception) { error = exception.what(); return false; }
 	}
@@ -416,7 +420,8 @@ namespace MagEngine {
 		swapChainDesc_.BufferCount = SwapChainBufferCount;
 		swapChainDesc_.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 		// コマンドキュー、ウィンドウバレル、設定を渡して生成する
-		hr_ = dxgiFactory_->CreateSwapChainForHwnd(commandQueue_.Get(), winApp_->GetWindowHandle(), &swapChainDesc_, nullptr, nullptr, reinterpret_cast<IDXGISwapChain1 **>( swapChain_.GetAddressOf() ));
+		hr_ = dxgiFactory_->CreateSwapChainForHwnd(commandQueue_.Get(), winApp_->GetWindowHandle(), &swapChainDesc_, nullptr, nullptr,
+			reinterpret_cast<IDXGISwapChain1 **>(swapChain_.GetAddressOf()));
 		if (FAILED(hr_)) throw std::runtime_error(std::format("CreateSwapChainForHwnd failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 	}
 
@@ -996,7 +1001,8 @@ if (FAILED(hr)) { throw std::runtime_error("CreateTextureResource failed: " + st
 
 	///--------------------------------------------------------------
 	///                        レンダーテクスチャの生成
-	Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCore::CreateRenderTextureResource(uint32_t width, uint32_t height, DXGI_FORMAT format, const MagMath::Vector4 &clearColor, D3D12_RESOURCE_STATES initialState) {
+	Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCore::CreateRenderTextureResource(uint32_t width, uint32_t height, DXGI_FORMAT format,
+		const MagMath::Vector4 &clearColor, D3D12_RESOURCE_STATES initialState) {
 		//========================================
 		// 1.metadataを元にResouceの設定
 		D3D12_RESOURCE_DESC resouceDesc{};

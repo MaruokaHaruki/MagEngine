@@ -50,5 +50,6 @@ namespace MagEngine {
 		std::vector<UserEdit> undo_, redo_;
 	};
 	/// @brief 1つの入力操作だけを確定／取消する。シミュレーションによる他項目の変化は保持
-	bool CommitEditorProperty(SceneDocument &document, EditorHistory &history, PlaySession *session, const EditorPropertyKey &key, const nlohmann::json &before, const nlohmann::json &after, bool cancel, std::string &error);
+	bool CommitEditorProperty(SceneDocument &document, EditorHistory &history, PlaySession *session, const EditorPropertyKey &key,
+		const nlohmann::json &before, const nlohmann::json &after, bool cancel, std::string &error);
 }

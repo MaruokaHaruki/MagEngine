@@ -281,7 +281,8 @@ namespace MagEngine {
 			panels_->error = "削除の前に Play 中の変更の反映候補を確定してください";
 			return;
 		}
-		const auto message = std::wstring(L"開いているシーンと専用 C++ を .magengine/DeletedScenes へ移動しますか？\n未保存の編集は破棄されます。\n\n") + scenePath_.native();
+		const std::wstring question = L"開いているシーンと専用 C++ を .magengine/DeletedScenes へ移動しますか？\n未保存の編集は破棄されます。\n\n";
+		const auto message = question + scenePath_.native();
 		const auto owner = context_->graphics->GetWinApp().GetWindowHandle();
 		if (MessageBoxW(owner, message.c_str(), L"MagEngine シーン削除", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) { return; }
 		std::filesystem::path archive;
@@ -300,7 +301,9 @@ namespace MagEngine {
 		panels_->FinishEditing();
 		if (!session_.Pending().empty()) { StopRuntime(); panels_->error = "制作操作の反映候補を選んで反映するか、残りを破棄してください"; return false; }
 		if (EqualDocument(document_, saved_)) { return true; }
-		const auto result = MessageBoxW(context_->graphics->GetWinApp().GetWindowHandle(), L"シーンに未保存の変更があります。保存しますか？\nはい: 保存 / いいえ: 破棄 / キャンセル: 編集を続ける", L"MagEngine シーン編集", MB_YESNOCANCEL | MB_ICONQUESTION);
+		const wchar_t *question = L"シーンに未保存の変更があります。保存しますか？\nはい: 保存 / いいえ: 破棄 / キャンセル: 編集を続ける";
+		const auto window = context_->graphics->GetWinApp().GetWindowHandle();
+		const auto result = MessageBoxW(window, question, L"MagEngine シーン編集", MB_YESNOCANCEL | MB_ICONQUESTION);
 		if (result == IDCANCEL) { return false; }
 		if (result == IDYES) { return Save(); }
 		return true;
@@ -449,7 +452,10 @@ namespace MagEngine {
 		const auto &document = hasApplied_ ? applied_ : document_;
 		// NOTE: 画面効果は描画登録と同じフレームの文書を使う。Play 中は実行文書の値になる。
 		context_->postEffects->SetStack(document.postEffects);
-		for (const auto &record : document.objects) { const auto found = objects_.find(record.id); if (record.visible && found != objects_.end()) { found->second->RegisterRenderables(world); } }
+		for (const auto &record : document.objects) {
+			const auto found = objects_.find(record.id);
+			if (record.visible && found != objects_.end()) { found->second->RegisterRenderables(world); }
+		}
 	}
 	void SceneHost::Finalize() {
 		if (!context_) { return; }

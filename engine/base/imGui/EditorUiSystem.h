@@ -21,7 +21,8 @@ namespace MagEngine {
         void Finalize();
         void RegisterEnginePanels(const EngineContext &, std::function<void()> rendering, std::function<void()> performance);
         bool RegisterPanel(EditorUiPanelDesc panel);
-        bool RegisterPanel(const std::string &id, const std::string &name, EditorUiCategory category, EditorPanelScope scope, EditorDockRegion region, bool open, std::function<void()> draw);
+        bool RegisterPanel(const std::string &id, const std::string &name, EditorUiCategory category, EditorPanelScope scope,
+            EditorDockRegion region, bool open, std::function<void()> draw);
         void UnregisterPanel(const std::string &id);
         void ClearScenePanels();
         void SetPanelOpen(const std::string &id, bool open);

@@ -12,7 +12,9 @@ namespace MagEngine {
 	namespace {
 		bool Finite(const MagMath::Vector3 &value) { return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z); }
 		bool EqualVector(const MagMath::Vector3 &a, const MagMath::Vector3 &b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
-		bool EqualTransform(const MagMath::Transform &a, const MagMath::Transform &b) { return EqualVector(a.scale, b.scale) && EqualVector(a.rotate, b.rotate) && EqualVector(a.translate, b.translate); }
+		bool EqualTransform(const MagMath::Transform &a, const MagMath::Transform &b) {
+			return EqualVector(a.scale, b.scale) && EqualVector(a.rotate, b.rotate) && EqualVector(a.translate, b.translate);
+		}
 	}
 	bool IsValidObjectTransform(const MagMath::Transform &value) {
 		return Finite(value.translate) && Finite(value.rotate) && Finite(value.scale) &&
@@ -100,7 +102,9 @@ namespace MagEngine {
 		std::unordered_set<SceneObjectId> ids;
 		for (const auto &object : document.objects) {
 			if (!ValidateObjectOptions(object, error)) { return false; }
-			if (!object.id || object.id >= document.nextId || !ids.insert(object.id).second || !IsValidObjectTransform(object.transform) || !object.settings.is_object() || object.typeId.empty()) {
+			const bool validId = object.id && object.id < document.nextId && ids.insert(object.id).second;
+			const bool validShape = IsValidObjectTransform(object.transform) && object.settings.is_object() && !object.typeId.empty();
+			if (!validId || !validShape) {
 				error = object.name + ": ID、Transformまたは設定構造が不正です";
 				return false;
 			}

@@ -39,7 +39,11 @@ namespace MagEngine {
 		if (!candidate.projectRoot.empty() && !candidate.projectRoot.is_absolute()) { error = "制作ルートは絶対パスで指定してください"; return false; }
 		if (!candidate.scene.empty()) {
 			const auto normalized = candidate.scene.lexically_normal();
-			if (normalized.is_absolute() || normalized.has_root_name() || normalized.empty() || *normalized.begin() == "..") { error = "シーンは制作ルート内の相対パスで指定してください"; return false; }
+			const bool outside = normalized.is_absolute() || normalized.has_root_name() || normalized.empty() || *normalized.begin() == "..";
+			if (outside) {
+				error = "シーンは制作ルート内の相対パスで指定してください";
+				return false;
+			}
 			candidate.scene = normalized;
 		}
 		options = std::move(candidate); error.clear(); return true;

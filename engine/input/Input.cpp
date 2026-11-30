@@ -157,7 +157,10 @@ namespace MagEngine {
 	///						マウスの移動量を取得
 	MagMath::Vector2 Input::GetMouseMove() const {
 		if (!IsApplicationInputEnabled()) { return {}; }
-		if (applicationViewport_ && !uiInputRead_) { return MapViewportDelta({static_cast<float>(mousePos_.x - mousePosPrev_.x), static_cast<float>(mousePos_.y - mousePosPrev_.y)}, *applicationViewport_); }
+		if (applicationViewport_ && !uiInputRead_) {
+			const MagMath::Vector2 delta{static_cast<float>(mousePos_.x - mousePosPrev_.x), static_cast<float>(mousePos_.y - mousePosPrev_.y)};
+			return MapViewportDelta(delta, *applicationViewport_);
+		}
 		return MagMath::Vector2(
 			static_cast<float>( mousePos_.x - mousePosPrev_.x ),
 			static_cast<float>( mousePos_.y - mousePosPrev_.y ));

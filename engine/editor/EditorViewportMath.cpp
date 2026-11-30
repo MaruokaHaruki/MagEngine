@@ -18,8 +18,12 @@ namespace MagEngine {
 	}
 	MagMath::Vector2 MapViewportPosition(MagMath::Vector2 point, const EditorViewportInputState &s) {
 		const auto &r = s.imageRect;
-		if (!s.allowInput || r.width <= 0 || r.height <= 0 || s.renderSize.x <= 0 || s.renderSize.y <= 0 || point.x < r.x || point.y < r.y || point.x >= r.x + r.width || point.y >= r.y + r.height) { return {}; }
-		return {(point.x - r.x) * s.renderSize.x / r.width - s.renderSize.x * 0.5f, (point.y - r.y) * s.renderSize.y / r.height - s.renderSize.y * 0.5f};
+		const bool validSize = r.width > 0 && r.height > 0 && s.renderSize.x > 0 && s.renderSize.y > 0;
+		const bool inside = point.x >= r.x && point.y >= r.y && point.x < r.x + r.width && point.y < r.y + r.height;
+		if (!s.allowInput || !validSize || !inside) { return {}; }
+		const float x = (point.x - r.x) * s.renderSize.x / r.width - s.renderSize.x * 0.5f;
+		const float y = (point.y - r.y) * s.renderSize.y / r.height - s.renderSize.y * 0.5f;
+		return {x, y};
 	}
 	MagMath::Vector2 MapViewportDelta(MagMath::Vector2 delta, const EditorViewportInputState &s) {
 		if (!s.allowInput || s.imageRect.width <= 0 || s.imageRect.height <= 0) { return {}; }

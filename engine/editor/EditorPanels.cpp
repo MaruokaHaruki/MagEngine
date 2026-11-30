@@ -58,11 +58,16 @@ namespace MagEngine {
             if (!sceneNotice.empty()) { ImGui::TextWrapped("%s", sceneNotice.c_str()); }
         });
         system.GetViewport().SetOverlay([this](const ViewportRect &rect) { DrawViewportOverlay(rect); });
-        system.RegisterPanel("authoring.objects", "オブジェクト", EditorUiCategory::Authoring, EditorPanelScope::Engine, EditorDockRegion::Left, true, [this] { DrawHierarchy(); });
-        system.RegisterPanel("authoring.inspector", "設定", EditorUiCategory::Authoring, EditorPanelScope::Engine, EditorDockRegion::Right, true, [this] { DrawInspector(); });
-        system.RegisterPanel("authoring.assets", "資産", EditorUiCategory::Authoring, EditorPanelScope::Engine, EditorDockRegion::Bottom, true, [this] { DrawAssets(); });
-        system.RegisterPanel("authoring.playchanges", "再生変更の反映", EditorUiCategory::Tools, EditorPanelScope::Engine, EditorDockRegion::Bottom, false, [this] { DrawPlayChanges(); });
-        system.RegisterPanel("authoring.posteffects", "画面効果", EditorUiCategory::Authoring, EditorPanelScope::Engine, EditorDockRegion::Right, true, [this] { DrawPostEffects(); });
+        system.RegisterPanel("authoring.objects", "オブジェクト", EditorUiCategory::Authoring, EditorPanelScope::Engine, EditorDockRegion::Left, true,
+            [this] { DrawHierarchy(); });
+        system.RegisterPanel("authoring.inspector", "設定", EditorUiCategory::Authoring, EditorPanelScope::Engine, EditorDockRegion::Right, true,
+            [this] { DrawInspector(); });
+        system.RegisterPanel("authoring.assets", "資産", EditorUiCategory::Authoring, EditorPanelScope::Engine, EditorDockRegion::Bottom, true,
+            [this] { DrawAssets(); });
+        system.RegisterPanel("authoring.playchanges", "再生変更の反映", EditorUiCategory::Tools, EditorPanelScope::Engine, EditorDockRegion::Bottom, false,
+            [this] { DrawPlayChanges(); });
+        system.RegisterPanel("authoring.posteffects", "画面効果", EditorUiCategory::Authoring, EditorPanelScope::Engine, EditorDockRegion::Right, true,
+            [this] { DrawPostEffects(); });
     }
     void EditorPanels::Unregister(EditorUiSystem &system) {
         for (const char *id : {"authoring.objects", "authoring.inspector", "authoring.assets", "authoring.posteffects", "authoring.playchanges"}) { system.UnregisterPanel(id); }
@@ -87,10 +92,17 @@ namespace MagEngine {
 		editing_ = false; axis_ = -1;
 		const auto *original = FindObject(editStart_, editKey_.objectId);
 		if (!original) { return; }
-		CommitEditorProperty(ActiveDocument(), history_, session_.IsRunning() ? &session_ : nullptr, editKey_, ReadEditorProperty(*original, editKey_.property), editValue_, cancel, error);
+		auto *session = session_.IsRunning() ? &session_ : nullptr;
+		const auto before = ReadEditorProperty(*original, editKey_.property);
+		CommitEditorProperty(ActiveDocument(), history_, session, editKey_, before, editValue_, cancel, error);
 	}
 	void EditorPanels::TrackEdit(bool changed, const SceneDocument &before, std::string_view property) {
-		if ((ImGui::IsItemActivated() || changed) && !editing_) { editStart_ = before; editKey_ = {selected, std::string(property)}; editing_ = true; editValue_ = ReadEditorProperty(*FindObject(before, selected), property); }
+		if ((ImGui::IsItemActivated() || changed) && !editing_) {
+			editStart_ = before;
+			editKey_ = {selected, std::string(property)};
+			editing_ = true;
+			editValue_ = ReadEditorProperty(*FindObject(before, selected), property);
+		}
 		if (changed) { if (const auto *object = FindObject(ActiveDocument(), selected)) { editValue_ = ReadEditorProperty(*object, property); } }
 		if (editing_ && ImGui::IsItemDeactivated()) { FlushEdit(); }
 	}
@@ -171,9 +183,27 @@ namespace MagEngine {
 	void EditorPanels::DrawHierarchy() {
 		Text("検索", search_);
 		ImGui::BeginDisabled(session_.IsRunning() || editing_);
-		if (ImGui::Button("追加")) { auto candidate = document_; selected = AddObject(candidate, {}); Commit(std::move(candidate)); }
-		ImGui::SameLine(); if (ImGui::Button("複製") && FindObject(document_, selected)) { auto candidate = document_; auto copy = *FindObject(candidate, selected); copy.name += " Copy"; selected = AddObject(candidate, copy); Commit(std::move(candidate)); }
-		ImGui::SameLine(); if (ImGui::Button("削除")) { auto candidate = document_; std::erase_if(candidate.objects, [this](const auto &o) { return o.id == selected; }); ClearImageParent(candidate, selected); Commit(std::move(candidate)); selected = 0; }
+		if (ImGui::Button("追加")) {
+			auto candidate = document_;
+			selected = AddObject(candidate, {});
+			Commit(std::move(candidate));
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("複製") && FindObject(document_, selected)) {
+			auto candidate = document_;
+			auto copy = *FindObject(candidate, selected);
+			copy.name += " Copy";
+			selected = AddObject(candidate, copy);
+			Commit(std::move(candidate));
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("削除")) {
+			auto candidate = document_;
+			std::erase_if(candidate.objects, [this](const auto &o) { return o.id == selected; });
+			ClearImageParent(candidate, selected);
+			Commit(std::move(candidate));
+			selected = 0;
+		}
 		ImGui::EndDisabled();
 		for (const auto &o : ActiveDocument().objects) {
 			if (!search_.empty() && o.name.find(search_) == std::string::npos) { continue; }
@@ -199,7 +229,10 @@ namespace MagEngine {
                     constexpr float factor = 180.0f / std::numbers::pi_v<float>; if (degrees) { component *= factor; }
                     ImGui::TextColored(colors[axis], "%s", axis == 0 ? "X" : axis == 1 ? "Y" : "Z"); ImGui::SameLine(); ImGui::SetNextItemWidth(-1);
                     ImGui::PushID(axis); const bool scale = std::string_view(property) == "scale";
-                    const bool edited = ImGui::DragFloat("##value", &component, speed, scale ? 0.001f : 0, scale ? 10000.0f : 0, "%.3f", scale ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None);
+                    const float minValue = scale ? 0.001f : 0;
+                    const float maxValue = scale ? 10000.0f : 0;
+                    const auto flags = scale ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None;
+                    const bool edited = ImGui::DragFloat("##value", &component, speed, minValue, maxValue, "%.3f", flags);
                     if (edited) {
                         value[axis] = degrees ? component / factor : component;
                         PreviewTransform(*object, property, {value[0].get<float>(), value[1].get<float>(), value[2].get<float>()});
@@ -515,7 +548,9 @@ namespace MagEngine {
 	void EditorPanels::DrawViewportOverlay(const ViewportRect &rect) {
         imageRect_ = rect;
         const auto mousePosition = ImGui::GetIO().MousePos;
-        const bool hovered = mousePosition.x >= rect.x && mousePosition.y >= rect.y && mousePosition.x < rect.x + rect.width && mousePosition.y < rect.y + rect.height && ImGui::IsWindowHovered();
+        const bool insideImage = mousePosition.x >= rect.x && mousePosition.y >= rect.y
+            && mousePosition.x < rect.x + rect.width && mousePosition.y < rect.y + rect.height;
+        const bool hovered = insideImage && ImGui::IsWindowHovered();
         viewportFocused = hovered && ImGui::IsWindowFocused() && !ImGui::GetIO().WantTextInput;
 
 		overlayDrawList_ = ImGui::GetWindowDrawList();

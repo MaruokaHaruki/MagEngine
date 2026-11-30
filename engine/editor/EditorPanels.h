@@ -52,7 +52,11 @@ namespace MagEngine {
 		void DrawRenderedOverlay(const SceneDocument &document, const MagMath::Matrix4x4 &viewProjection,
 			const MagMath::Matrix4x4 &cameraWorld, MagMath::Vector2 spriteCanvasSize);
 		/// @brief 前フレームのフォーカスに加え、現在の入力位置が画像内か確認する
-		bool ContainsViewportPoint(MagMath::Vector2 point) const { return viewportFocused && point.x >= imageRect_.x && point.y >= imageRect_.y && point.x < imageRect_.x + imageRect_.width && point.y < imageRect_.y + imageRect_.height; }
+		bool ContainsViewportPoint(MagMath::Vector2 point) const {
+			const bool insideX = point.x >= imageRect_.x && point.x < imageRect_.x + imageRect_.width;
+			const bool insideY = point.y >= imageRect_.y && point.y < imageRect_.y + imageRect_.height;
+			return viewportFocused && insideX && insideY;
+		}
 		/// @brief 編集確定前の候補も含む現在の文書
 		SceneDocument &ActiveDocument();
 		/// @brief 終了やモード切替より先に、現在の入力操作を確定する

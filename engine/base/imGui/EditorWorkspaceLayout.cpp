@@ -16,7 +16,11 @@ namespace MagEngine {
 		}
 	}
 	ImVec4 EditorCategoryColor(EditorUiCategory category) { return EditorThemeCategoryColor(category); }
-	const char *EditorPresetName(EditorLayoutPreset preset) { return preset == EditorLayoutPreset::Standard ? "標準" : preset == EditorLayoutPreset::SceneFocus ? "画面重視" : "デバッグ"; }
+	const char *EditorPresetName(EditorLayoutPreset preset) {
+		if (preset == EditorLayoutPreset::Standard) { return "標準"; }
+		if (preset == EditorLayoutPreset::SceneFocus) { return "画面重視"; }
+		return "デバッグ";
+	}
 	bool EditorPresetOpens(EditorLayoutPreset preset, const EditorUiPanelDesc &panel) {
 		if (panel.id == "workspace.viewport") { return true; }
 		if (preset == EditorLayoutPreset::SceneFocus) { return false; }

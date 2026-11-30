@@ -68,8 +68,9 @@ namespace MagEngine {
 	class Renderer {
 	public:
 		/// @param addPasses 組み込みパスの後、依存関係の構築前に呼ぶ。作品専用のパスを AddPass で足す。空なら何もしない
-		void Initialize(SkyboxSetup &skyboxSetup, Object3dSetup &object3dSetup, CloudSetup &cloudSetup, TrailEffectSetup &trailEffectSetup, SpriteSetup &spriteSetup, ParticleSetup &particleSetup, LineManager &lineManager, DirectXCore &dxCore, PostEffectManager &postEffectManager, TextureManager &textureManager,
-			const std::function<void(Renderer &)> &addPasses = {});
+		void Initialize(SkyboxSetup &skyboxSetup, Object3dSetup &object3dSetup, CloudSetup &cloudSetup, TrailEffectSetup &trailEffectSetup,
+			SpriteSetup &spriteSetup, ParticleSetup &particleSetup, LineManager &lineManager, DirectXCore &dxCore,
+			PostEffectManager &postEffectManager, TextureManager &textureManager, const std::function<void(Renderer &)> &addPasses = {});
 		void BeginFrameBarrierRecording();
 		void ValidateFrameBarriers() const;
 		void ReportSmokeTestDiagnostics() const;
