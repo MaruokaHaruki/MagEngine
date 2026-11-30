@@ -1,6 +1,6 @@
 /*********************************************************************
- * \file   MAudioG.h
- * \brief
+ * \file   AudioManager.h
+ * \brief  XAudio2 による WAV の読み込みと再生（旧名 MAudioG）
  *
  * ███╗   ███╗ █████╗  ██████╗
  * ████╗ ████║██╔══██╗██╔════╝ 	MA.h
@@ -35,7 +35,7 @@
 namespace MagEngine {
 	///=============================================================================
 	///						クラス
-	class MAudioG {
+	class AudioManager {
 		///--------------------------------------------------------------
 		///							メンバ構造体
 	public:
@@ -122,12 +122,12 @@ namespace MagEngine {
 	public:
 		//========================================
 		// コンストラクタとデストラクタ（所有者は MagFramework）
-		MAudioG() = default;
-		~MAudioG() {
+		AudioManager() = default;
+		~AudioManager() {
 			Finalize();
 		}
-		MAudioG(const MAudioG &) = delete;
-		MAudioG &operator=(const MAudioG &) = delete;
+		AudioManager(const AudioManager &) = delete;
+		AudioManager &operator=(const AudioManager &) = delete;
 
 		///--------------------------------------------------------------
 		///						 メンバ関数

@@ -11,14 +11,14 @@
 #include "engine/scene/World.h"
 #include "engine/scene/SceneTransform.h"
 #include "engine/base/time/FixedStep.h"
-#include "engine/editor/EditorDocumentStore.h"
-#include "engine/editor/EditorPlaySession.h"
-#include "engine/render/post_effect/PostEffectManager.h"
-#include "engine/editor/types/BuiltinEditorTypes.h"
+#include "engine/scene/SceneDocumentStore.h"
+#include "engine/editor/PlaySession.h"
+#include "engine/render/postEffect/PostEffectManager.h"
+#include "engine/scene/types/BuiltinObjectTypes.h"
 #include "engine/graphics/object3d/Object3d.h"
 #include "engine/render/resource/model/ModelManager.h"
 #include "application/scene/GameScene.h"
-#include "application/editor/EditorHost.h"
+#include "application/host/SceneHost.h"
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -44,9 +44,9 @@ namespace MagEngine {
 
 	///=============================================================================
 	/// 保存の最終照合が終わった直後に別の書き手を再現する
-	struct EditorDocumentStoreTests {
-		static bool SaveWithExternalChange(EditorDocumentStore &store, const std::filesystem::path &path,
-			const EditorDocument &document, std::string &error) {
+	struct SceneDocumentStoreTests {
+		static bool SaveWithExternalChange(SceneDocumentStore &store, const std::filesystem::path &path,
+			const SceneDocument &document, std::string &error) {
 			return store.SaveImpl(path, document, error, false, [](const std::filesystem::path &destination) {
 				std::ofstream external(destination, std::ios::binary | std::ios::trunc);
 				external << "external update";
@@ -165,7 +165,7 @@ namespace {
 			Logger::Log(std::format("Texture upload buffers before submission: {} ({} logical bytes)", count, bytes));
 			sprite_ = std::make_unique<MagEngine::Sprite>();
 			sprite_->Initialize(spriteSetup_.get(), "RegressionMissing.bmp");
-			MagEngine::EditorLaunchOptions options;
+			MagEngine::LaunchOptions options;
 			options.projectRoot = std::filesystem::current_path();
 			sceneHost_.Initialize(engineContext_, options);
 			initializedSceneHost_ = true;
@@ -175,8 +175,8 @@ namespace {
 		///=============================================================================
 		/// 配置文書の切替経路を使い、古い描画実体を差し替える
 		void ApplySpriteScene(const char *texture) {
-			MagEngine::EditorDocument document;
-			MagEngine::EditorObjectRecord record;
+			MagEngine::SceneDocument document;
+			MagEngine::SceneObjectRecord record;
 			record.typeId = "sprite";
 			record.settings = {{"texture", texture}};
 			MagEngine::AddObject(document, std::move(record));
@@ -315,7 +315,7 @@ namespace {
 
 		std::unique_ptr<MagEngine::Sprite> sprite_;
 		std::vector<MagEngine::PostEffectEntry> postEffects_; // 文書を差し替えても維持する画面効果
-		MagEngine::EditorHost sceneHost_;
+		MagEngine::SceneHost sceneHost_;
 		bool initializedSceneHost_ = false;
 		int customPassItems_ = 0; // 作品専用パスが受け取った対象の累計
 		int frames_ = 0;
@@ -325,13 +325,13 @@ namespace {
 	/// 生成前検証と親付き画像の座標
 	void VerifyWorld() {
 		using namespace MagEngine;
-		EditorDocument document;
-		EditorObjectRecord parent;
+		SceneDocument document;
+		SceneObjectRecord parent;
 		parent.transform.translate = {10, 0, 0};
 		parent.transform.scale = {2, 1, 1};
 		const auto parentId = AddObject(document, parent);
 		World world(document);
-		EditorObjectRecord sprite;
+		SceneObjectRecord sprite;
 		sprite.typeId = "sprite";
 		sprite.settings = {{"mode", 1}, {"parent", parentId}};
 		sprite.physics.collider = ColliderMode::Trigger;
@@ -361,8 +361,8 @@ namespace {
 		using namespace MagEngine;
 		for (const int rate : {30, 60, 144}) {
 			FixedStep clock;
-			EditorDocument document;
-			EditorObjectRecord box;
+			SceneDocument document;
+			SceneObjectRecord box;
 			box.physics.collider = ColliderMode::Solid;
 			box.transform.translate.x = -2;
 			const auto a = AddObject(document, box);
@@ -388,8 +388,8 @@ namespace {
 			clock.Reset();
 			Require(clock.Advance(0.016f) == 0, "Pause reset retained elapsed time");
 		}
-		EditorDocument document;
-		EditorObjectRecord box;
+		SceneDocument document;
+		SceneObjectRecord box;
 		box.physics.collider = ColliderMode::Solid;
 		const auto left = AddObject(document, box);
 		const auto overlapping = AddObject(document, box);
@@ -419,9 +419,9 @@ namespace {
 			file.close();
 			Require(static_cast<bool>(file), "Cannot write legacy import fixture");
 		}
-		EditorDocument document;
+		SceneDocument document;
 		std::string error;
-		EditorDocumentStore store(root);
+		SceneDocumentStore store(root);
 		Require(store.ImportBlender(path, document, error), "Cannot import legacy Blender scene");
 		Require(document.objects.size() == 2 && document.objects.front().modelPath.empty(),
 			"Legacy EMPTY and MESH were not flattened");
@@ -442,14 +442,14 @@ namespace {
 		using namespace MagEngine;
 		const auto root = std::filesystem::current_path();
 		const auto path = root / "SaveConflict.json";
-		EditorDocument document;
-		EditorDocumentStore store(root);
+		SceneDocument document;
+		SceneDocumentStore store(root);
 		std::string error;
 		Require(store.Save(path, document, error), "Cannot create save conflict fixture");
 		document.camera.translate.x = 5;
 		Require(store.Save(path, document, error), "Normal overwrite failed");
 		document.camera.translate.x = 10;
-		Require(!EditorDocumentStoreTests::SaveWithExternalChange(store, path, document, error),
+		Require(!SceneDocumentStoreTests::SaveWithExternalChange(store, path, document, error),
 			"Save accepted a late external update");
 		const auto diagnostic = error;
 		Require(store.Save(root / "SaveConflictCopy.json", document, error),
@@ -474,19 +474,19 @@ namespace {
 		const auto root = std::filesystem::current_path();
 		// NOTE: 検証と再生成判定は描画基盤を使わないため、空のコンテキストで記述子を作る（create は呼ばない）。
 		const EngineContext context{};
-		EditorTypeRegistry registry;
-		Require(RegisterBuiltinEditorTypes(registry, context, root), "Cannot register built-in editor types");
+		ObjectTypeRegistry registry;
+		Require(RegisterBuiltinObjectTypes(registry, context, root), "Cannot register built-in editor types");
 		const auto &ordered = registry.Ordered();
 		Require(ordered.size() == 3 && ordered[0]->typeId == "object3d" && ordered[1]->typeId == "sprite" && ordered[2]->typeId == "cloud",
 			"Built-in editor types are not listed in registration order");
-		Require(!registry.Register(CreateCloudEditorType(context)), "Duplicate editor type was accepted");
+		Require(!registry.Register(CreateCloudObjectType(context)), "Duplicate editor type was accepted");
 
 		//========================================
 		// 型別の検証は保存・読込と同じ ValidateAssets 経路で効く
-		EditorDocumentStore store(root, &registry);
+		SceneDocumentStore store(root, &registry);
 		const auto validates = [&](std::string typeId, nlohmann::json settings) {
-			EditorDocument document;
-			EditorObjectRecord record;
+			SceneDocument document;
+			SceneObjectRecord record;
 			record.typeId = std::move(typeId);
 			record.settings = std::move(settings);
 			AddObject(document, std::move(record));
@@ -503,7 +503,7 @@ namespace {
 
 		//========================================
 		// 実体の再生成は読み込む資産が変わったときだけ
-		EditorObjectRecord before;
+		SceneObjectRecord before;
 		before.typeId = "sprite";
 		before.settings = {{"texture", "a.png"}};
 		auto moved = before;
@@ -513,7 +513,7 @@ namespace {
 		retextured.settings["texture"] = "b.png";
 		Require(!registry.NeedsRecreate(before, moved), "Sprite was recreated for a non-asset change");
 		Require(registry.NeedsRecreate(before, retextured), "Sprite texture change did not recreate the instance");
-		const auto bounds = registry.Find("cloud")->getBounds(EditorObjectRecord{.typeId = "cloud", .settings = {{"size", {4, 2, 6}}}});
+		const auto bounds = registry.Find("cloud")->getBounds(SceneObjectRecord{.typeId = "cloud", .settings = {{"size", {4, 2, 6}}}});
 		Require(bounds.max.x == 2 && bounds.min.z == -3, "Cloud bounds did not follow its settings");
 	}
 
@@ -532,16 +532,16 @@ namespace {
 		// 保存・再読込で順序・有効・値が保たれる
 		const auto root = std::filesystem::current_path();
 		const auto path = root / "PostEffectRoundTrip.json";
-		EditorDocument document;
+		SceneDocument document;
 		document.postEffects = {
 			{"vignette", true, {{"strength", {0.25f, 0.0f, 0.0f, 0.0f}}}},
 			{"grayscale", false, {}},
 			{"vignette", true, {{"color", {1.0f, 0.0f, 0.0f, 1.0f}}}},
 		};
-		EditorDocumentStore store(root, nullptr, &registry);
+		SceneDocumentStore store(root, nullptr, &registry);
 		Require(store.Save(path, document, error), "Cannot save post effects");
-		EditorDocument reopened;
-		EditorDocumentStore reader(root, nullptr, &registry);
+		SceneDocument reopened;
+		SceneDocumentStore reader(root, nullptr, &registry);
 		Require(reader.Load(path, reopened, error) && EqualDocument(reopened, document), "Post effects did not round trip");
 		document.postEffects[1].enabled = true;
 		Require(!EqualDocument(reopened, document), "Post effect change was not detected as an edit");
@@ -549,7 +549,7 @@ namespace {
 		//========================================
 		// 未登録・未定義項目・範囲外・非有限は拒否する
 		const auto rejects = [&](PostEffectEntry entry, const char *message) {
-			EditorDocument invalid;
+			SceneDocument invalid;
 			invalid.postEffects = {std::move(entry)};
 			std::string reason;
 			Require(!store.ValidateAssets(invalid, reason) && !reason.empty(), message);
@@ -559,7 +559,7 @@ namespace {
 		rejects({"vignette", true, {{"strength", {2.0f, 0.0f, 0.0f, 0.0f}}}}, "Out-of-range post effect value was accepted");
 		rejects({"vignette", true, {{"strength", {std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f, 0.0f}}}},
 			"Non-finite post effect value was accepted");
-		EditorDocument tooMany;
+		SceneDocument tooMany;
 		tooMany.postEffects.assign(kMaxPostEffectStack + 1, PostEffectEntry{"grayscale", true, {}});
 		Require(!store.ValidateAssets(tooMany, error), "Post effect stack above the constant buffer capacity was accepted");
 	}
@@ -571,16 +571,16 @@ namespace {
 		const auto root = std::filesystem::current_path();
 		const auto scenePath = std::filesystem::path("resources/config/scenes/production_preview.json");
 		const auto savedPath = root / "ProductionRoundTrip.json";
-		EditorDocument source;
+		SceneDocument source;
 		std::string error;
-		EditorDocumentStore author(root);
+		SceneDocumentStore author(root);
 		Require(author.Load(root / scenePath, source, error), "Cannot load production preview");
 		Require(author.Save(savedPath, source, error), "Cannot save production preview");
-		EditorDocument edited;
-		EditorDocumentStore reopened(root);
+		SceneDocument edited;
+		SceneDocumentStore reopened(root);
 		Require(reopened.Load(savedPath, edited, error) && EqualDocument(edited, source), "Saved scene did not round trip");
 
-		EditorPlaySession play;
+		PlaySession play;
 		Require(play.Start(edited, error), "Cannot start preview play session");
 		World world(play.Runtime());
 		auto scene = CreateGameScene(scenePath);

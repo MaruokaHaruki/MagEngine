@@ -1,12 +1,12 @@
 /*********************************************************************
- * \file EditorLaunchOptions.cpp
+ * \file LaunchOptions.cpp
  * \brief Unicode起動引数と制作ルートの入力境界
  *********************************************************************/
-#include "EditorLaunchOptions.h"
+#include "LaunchOptions.h"
 namespace MagEngine {
 	///=============================================================================
 	/// 制作元と配布先で、既定のシーンを解決する
-	bool ResolveEngineLaunchOptions(EditorLaunchOptions &options, const std::filesystem::path &runtimeRoot, bool editorAvailable, std::string &error) {
+	bool ResolveLaunchOptions(LaunchOptions &options, const std::filesystem::path &runtimeRoot, bool editorAvailable, std::string &error) {
 		if (!runtimeRoot.is_absolute()) { error = "実行資産ルートには絶対パスが必要です"; return false; }
 		if (options.editor && !editorAvailable) { error = "編集画面はDebug構成で起動してください"; return false; }
 		auto candidate = options;
@@ -27,8 +27,8 @@ namespace MagEngine {
 		}
 		options = std::move(candidate); error.clear(); return true;
 	}
-	bool ParseEditorLaunchOptions(std::span<const std::wstring> args, EditorLaunchOptions &options, std::string &error) {
-		EditorLaunchOptions candidate;
+	bool ParseLaunchOptions(std::span<const std::wstring> args, LaunchOptions &options, std::string &error) {
+		LaunchOptions candidate;
 		for (size_t i = 0; i < args.size(); ++i) {
 			if (args[i] == L"--editor") { candidate.editor = true; }
 			else if ((args[i] == L"--project" || args[i] == L"--scene") && i + 1 < args.size()) {

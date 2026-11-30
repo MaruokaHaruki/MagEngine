@@ -30,9 +30,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         std::vector<std::wstring> arguments;
         for (int i = 1; i < argumentCount; ++i) { arguments.emplace_back(rawArguments[i]); }
         LocalFree(rawArguments);
-        MagEngine::EditorLaunchOptions launch;
+        MagEngine::LaunchOptions launch;
         std::string launchError;
-        if (!MagEngine::ParseEditorLaunchOptions(arguments, launch, launchError)) { throw std::runtime_error(launchError); }
+        if (!MagEngine::ParseLaunchOptions(arguments, launch, launchError)) { throw std::runtime_error(launchError); }
 #ifndef _DEBUG
         if (launch.editor) { throw std::runtime_error("編集画面はDebug構成で起動してください"); }
 #endif
@@ -48,7 +48,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #else
         constexpr bool editorAvailable = false;
 #endif // _DEBUG
-        if (!MagEngine::ResolveEngineLaunchOptions(launch, std::filesystem::current_path(), editorAvailable, launchError)) { throw std::runtime_error(launchError); }
+        if (!MagEngine::ResolveLaunchOptions(launch, std::filesystem::current_path(), editorAvailable, launchError)) { throw std::runtime_error(launchError); }
         // 既存のShader／モデル読込はresources相対。編集時は明示した制作ルートを使う。
         if (!launch.projectRoot.empty()) { std::filesystem::current_path(launch.projectRoot); }
         //========================================

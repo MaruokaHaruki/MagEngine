@@ -1,8 +1,8 @@
 /*********************************************************************
-* \file   MAudioG.cpp
+* \file   AudioManager.cpp
 * \brief
 *  _____ _____ _____
-* |     |     |   __| MAudioG.h
+* |     |     |   __| AudioManager.h
 * | | | |  |  |  |_ | Ver4.00
 * |_|_|_|__|__|_____| 2024/09/23
 *
@@ -12,7 +12,7 @@
 *********************************************************************/
 
 #define NOMINMAX
-#include "MAudioG.h"
+#include "AudioManager.h"
 #include <mmdeviceapi.h>
 #include <Functiondiscoverykeys_devpkey.h>
 #include <algorithm>
@@ -24,13 +24,13 @@
 namespace MagEngine {
 	///=============================================================================
 	///						デバイスの取得
-	void MAudioG::GetAudioDevices() {
+	void AudioManager::GetAudioDevices() {
 		// 省略（既存の実装）
 	}
 
 	///=============================================================================
 	///						初期化
-	void MAudioG::Initialize(const std::string &directoryPath, const std::wstring &deviceId) {
+	void AudioManager::Initialize(const std::string &directoryPath, const std::wstring &deviceId) {
 		Finalize();
 		std::lock_guard<std::mutex> lock(voiceMutex_);
 		HRESULT result;
@@ -55,7 +55,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						終了処理
-	void MAudioG::Finalize() {
+	void AudioManager::Finalize() {
 		std::lock_guard<std::mutex> lock(voiceMutex_);
 		// NOTE: Voiceの破棄が参照終了を待ってから音声データを解放する。
 		voiceMap_.clear();
@@ -92,7 +92,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	/// デバイス非依存のWAV読み込み
-	MAudioG::SoundData MAudioG::ReadWav(const std::string &filePath) {
+	AudioManager::SoundData AudioManager::ReadWav(const std::string &filePath) {
 		std::ifstream file(filePath, std::ios::binary | std::ios::ate);
 		auto fail = [&filePath](const char *reason) { throw std::runtime_error("WAV " + filePath + ": " + reason); };
 		if(!file) { fail("cannot open file"); }
@@ -150,7 +150,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	/// キャッシュへの登録
-	void MAudioG::LoadWavInternal(const std::string &filename) {
+	void AudioManager::LoadWavInternal(const std::string &filename) {
 		if(soundDataMap_.contains(filename)) { return; }
 		if(soundDataMap_.size() >= kMaxSoundData) { throw std::runtime_error("WAV " + filename + ": cache capacity exceeded"); }
 		auto soundData = ReadWav(directoryPath_ + filename);
@@ -160,7 +160,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	/// サウンドのロード
-	void MAudioG::LoadWav(const std::string &filename) {
+	void AudioManager::LoadWav(const std::string &filename) {
 		std::lock_guard<std::mutex> lock(voiceMutex_);
 		try {
 			LoadWavInternal(filename);
@@ -171,7 +171,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	/// サウンドデータのアンロード
-	void MAudioG::Unload(SoundData *soundData) {
+	void AudioManager::Unload(SoundData *soundData) {
 		if(!soundData) { return; }
 		std::lock_guard<std::mutex> lock(voiceMutex_);
 		for(auto it = soundDataMap_.begin(); it != soundDataMap_.end(); ++it) {
@@ -188,7 +188,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	/// PCMフレームの反転
-	std::vector<uint8_t> MAudioG::ReverseFrames(const SoundData &soundData) {
+	std::vector<uint8_t> AudioManager::ReverseFrames(const SoundData &soundData) {
 		ValidatePcm(soundData.wfex, soundData.name);
 		const size_t frameBytes = soundData.wfex.nBlockAlign;
 		if(soundData.buffer.empty() || soundData.buffer.size() % frameBytes != 0) {
@@ -203,7 +203,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	/// 通常・逆再生の共通経路
-	void MAudioG::PlayWavInternal(const std::string &filename, bool loopFlag, float volume, float maxPlaySpeed, bool reverse) {
+	void AudioManager::PlayWavInternal(const std::string &filename, bool loopFlag, float volume, float maxPlaySpeed, bool reverse) {
 		std::lock_guard<std::mutex> lock(voiceMutex_);
 		try {
 			if(!xAudio2_ || !masterVoice_) { throw std::runtime_error("audio is not initialized"); }
@@ -241,19 +241,19 @@ namespace MagEngine {
 
 	///=============================================================================
 	/// サウンドを再生
-	void MAudioG::PlayWav(const std::string &filename, bool loopFlag, float volume, float maxPlaySpeed) {
+	void AudioManager::PlayWav(const std::string &filename, bool loopFlag, float volume, float maxPlaySpeed) {
 		PlayWavInternal(filename, loopFlag, volume, maxPlaySpeed, false);
 	}
 
 	///=============================================================================
 	/// 逆再生
-	void MAudioG::PlayWavReverse(const std::string &filename, bool loopFlag, float volume, float maxPlaySpeed) {
+	void AudioManager::PlayWavReverse(const std::string &filename, bool loopFlag, float volume, float maxPlaySpeed) {
 		PlayWavInternal(filename, loopFlag, volume, maxPlaySpeed, true);
 	}
 
 	///--------------------------------------------------------------
 	///						 サウンドの停止
-	void MAudioG::StopWav(const std::string &filename) {
+	void AudioManager::StopWav(const std::string &filename) {
 		std::lock_guard<std::mutex> lock(voiceMutex_);
 		auto it = voiceMap_.find(filename);
 		if(it != voiceMap_.end()) {
@@ -263,7 +263,7 @@ namespace MagEngine {
 
 	///--------------------------------------------------------------
 	///						 再生中かどうかを確認
-	bool MAudioG::IsWavPlaying(const std::string &filename) {
+	bool AudioManager::IsWavPlaying(const std::string &filename) {
 		std::lock_guard<std::mutex> lock(voiceMutex_);
 		auto it = voiceMap_.find(filename);
 		if(it != voiceMap_.end()) {
@@ -276,7 +276,7 @@ namespace MagEngine {
 
 	///--------------------------------------------------------------
 	///						 再生を一時停止
-	void MAudioG::PauseWav(const std::string &filename) {
+	void AudioManager::PauseWav(const std::string &filename) {
 		std::lock_guard<std::mutex> lock(voiceMutex_);
 		auto it = voiceMap_.find(filename);
 		if(it != voiceMap_.end()) {
@@ -286,7 +286,7 @@ namespace MagEngine {
 
 	///--------------------------------------------------------------
 	///						 再生再開
-	void MAudioG::ResumeWav(const std::string &filename) {
+	void AudioManager::ResumeWav(const std::string &filename) {
 		std::lock_guard<std::mutex> lock(voiceMutex_);
 		auto it = voiceMap_.find(filename);
 		if(it != voiceMap_.end()) {
@@ -296,7 +296,7 @@ namespace MagEngine {
 
 	///--------------------------------------------------------------
 	///						 音量を設定
-	void MAudioG::SetVolume(const std::string &filename, float volume) {
+	void AudioManager::SetVolume(const std::string &filename, float volume) {
 		float targetVolume = std::log(1.0f + volume) / std::log(2.0f); // 対数カーブを適用
 		// 音量の最低ラインを決定
 		targetVolume = std::max(targetVolume, 0.0f);
@@ -313,7 +313,7 @@ namespace MagEngine {
 
 	///--------------------------------------------------------------
 	///						 音量を設定(デシベル)
-	void MAudioG::SetVolumeDecibel(const std::string &filename, float dB) {
+	void AudioManager::SetVolumeDecibel(const std::string &filename, float dB) {
 		float targetVolume = XAudio2DecibelsToAmplitudeRatio(dB);
 
 		std::lock_guard<std::mutex> lock(voiceMutex_);
@@ -328,7 +328,7 @@ namespace MagEngine {
 
 	///--------------------------------------------------------------
 	///						 再生速度を設定
-	void MAudioG::SetPlaybackSpeed(const std::string &filename, float speed) {
+	void AudioManager::SetPlaybackSpeed(const std::string &filename, float speed) {
 		std::lock_guard<std::mutex> lock(voiceMutex_);
 		auto it = voiceMap_.find(filename);
 		if(it != voiceMap_.end()) {

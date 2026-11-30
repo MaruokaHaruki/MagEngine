@@ -190,7 +190,7 @@ namespace MagEngine {
 		///						 ImGuiのセットアップ
 		/// COMMENT: デバッグビルドのみ ImGui を初期化してメモリ削減
 #if ENABLE_IMGUI
-		imguiSetup_ = std::make_unique<ImguiSetup>();
+		imguiSetup_ = std::make_unique<ImGuiSetup>();
 		// ImGuiの初期化
 		imguiSetup_->Initialize(win_.get(), dxCore_.get(), Style::EDITOR);
 		editorUiSystem_ = std::make_unique<EditorUiSystem>();
@@ -315,7 +315,7 @@ namespace MagEngine {
 
 		///--------------------------------------------------------------
 		///						 オーディオの初期化
-		audio_ = std::make_unique<MAudioG>();
+		audio_ = std::make_unique<AudioManager>();
 		audio_->Initialize("resources/sound/");
 
 		///--------------------------------------------------------------

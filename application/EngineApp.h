@@ -6,7 +6,7 @@
 #include "MagFramework.h"
 
 
-#include "application/editor/EditorHost.h"
+#include "application/host/SceneHost.h"
 
 namespace MagEngine {
 	///=============================================================================
@@ -16,8 +16,8 @@ namespace MagEngine {
 		/// @brief 起動条件を受け取る。ファクトリを省略した場合はアプリの GameScene を使う。
 		/// @param sceneFactory 独自ファクトリには従来どおり保存先のパスを渡す。未保存時は空パス。
 		/// @param typeRegistration 作品専用の配置型を登録する。同梱の型（3D モデル・画像・雲）の後に呼ばれる。
-		explicit EngineApp(EditorLaunchOptions options = {}, EditorHost::SceneFactory sceneFactory = {},
-			EditorHost::TypeRegistration typeRegistration = {});
+		explicit EngineApp(LaunchOptions options = {}, SceneHost::SceneFactory sceneFactory = {},
+			SceneHost::TypeRegistration typeRegistration = {});
 	protected:
 		///--------------------------------------------------------------
 		/// 初期化・更新・描画登録・終了
@@ -33,9 +33,9 @@ namespace MagEngine {
 	private:
 		///--------------------------------------------------------------
 		/// 起動指定と編集ホスト
-		EditorLaunchOptions launchOptions_;
-		EditorHost::SceneFactory sceneFactory_;
-		EditorHost::TypeRegistration typeRegistration_;
-		std::unique_ptr<EditorHost> editorHost_;
+		LaunchOptions launchOptions_;
+		SceneHost::SceneFactory sceneFactory_;
+		SceneHost::TypeRegistration typeRegistration_;
+		std::unique_ptr<SceneHost> sceneHost_;
 	};
 }

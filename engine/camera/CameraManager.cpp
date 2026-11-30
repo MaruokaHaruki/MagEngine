@@ -7,7 +7,7 @@
  * \note
  *********************************************************************/
 #include "CameraManager.h"
-#include "ImguiSetup.h"
+#include "ImGuiSetup.h"
 #include "Input.h"
 #include "LineManager.h" // LineManager をインクルード
 #include <algorithm>

@@ -1,9 +1,9 @@
 /*********************************************************************
- * \file EditorDocumentStore.cpp
+ * \file SceneDocumentStore.cpp
  * \brief 検証後の読込と元ファイルを維持する置換保存
  *********************************************************************/
-#include "EditorDocumentStore.h"
-#include "EditorTypeRegistry.h"
+#include "engine/scene/SceneDocumentStore.h"
+#include "engine/scene/ObjectTypeRegistry.h"
 #define NOMINMAX
 #include <Windows.h>
 #include <fstream>
@@ -93,8 +93,8 @@ namespace MagEngine {
 			const auto utf8 = path.generic_u8string();
 			return {utf8.begin(), utf8.end()};
 		}
-		void AppendLegacyObject(const Json &item, const MagMath::Transform &parent, EditorDocument &document) {
-			EditorObjectRecord object;
+		void AppendLegacyObject(const Json &item, const MagMath::Transform &parent, SceneDocument &document) {
+			SceneObjectRecord object;
 			object.name = item.value("name", "Object");
 			const auto type = item.at("type").get<std::string>();
 			if (type != "MESH" && type != "EMPTY") { throw std::runtime_error(object.name + ": 未対応の旧オブジェクト種別 " + type); }
@@ -128,12 +128,12 @@ namespace MagEngine {
 				for (const auto &child : children) { AppendLegacyObject(child, combined, document); }
 			}
 		}
-		EditorDocument DecodeLegacyScene(const Json &json) {
+		SceneDocument DecodeLegacyScene(const Json &json) {
 			if (!json.is_object() || json.contains("version") || json.contains("nextId") || json.contains("camera") ||
 				!json.contains("objects") || !json.at("objects").is_array()) {
 				throw std::runtime_error("旧レベルの JSON 形式ではありません");
 			}
-			EditorDocument document;
+			SceneDocument document;
 			const MagMath::Transform identity{{1, 1, 1}, {}, {}};
 			for (const auto &item : json.at("objects")) { AppendLegacyObject(item, identity, document); }
 			return document;
@@ -141,11 +141,11 @@ namespace MagEngine {
 	}
 	///=============================================================================
 	/// 保存境界
-	EditorDocumentStore::EditorDocumentStore(std::filesystem::path root, const EditorTypeRegistry *registry, const PostEffectRegistry *postEffects)
+	SceneDocumentStore::SceneDocumentStore(std::filesystem::path root, const ObjectTypeRegistry *registry, const PostEffectRegistry *postEffects)
 		: root_(std::move(root)), registry_(registry), postEffects_(postEffects) {
 		if (!root_.is_absolute()) { throw std::invalid_argument("制作ルートは絶対パスで指定してください"); }
 	}
-	bool EditorDocumentStore::ValidateAssets(const EditorDocument &document, std::string &error) const {
+	bool SceneDocumentStore::ValidateAssets(const SceneDocument &document, std::string &error) const {
 		if (!ValidateDocument(document, error)) { return false; }
 		if (postEffects_ && !postEffects_->Validate(document.postEffects, error)) { return false; }
 		for (const auto &object : document.objects) {
@@ -165,26 +165,26 @@ namespace MagEngine {
 		}
 		return true;
 	}
-	bool EditorDocumentStore::Load(const std::filesystem::path &path, EditorDocument &document, std::string &error, bool *requiresSaveAs, bool allowExternal) {
+	bool SceneDocumentStore::Load(const std::filesystem::path &path, SceneDocument &document, std::string &error, bool *requiresSaveAs, bool allowExternal) {
 		try {
 			const bool external = !Within(root_, path);
 			if (external && !allowExternal) { throw std::runtime_error("読込先は制作ルート内に指定してください"); }
 			const auto bytes = Read(path); const auto json = Json::parse(bytes);
 			const bool legacy = !json.contains("version");
-			EditorDocument candidate;
+			SceneDocument candidate;
 			if (legacy) {
 				candidate = DecodeLegacyScene(json);
 			} else {
 				const auto &version = json.at("version");
 				if (!version.is_number_integer() || version < 1 || version > kDocumentVersion) { throw std::runtime_error("未対応の文書バージョンです"); }
-				candidate.nextId = json.at("nextId").get<EditorObjectId>();
+				candidate.nextId = json.at("nextId").get<SceneObjectId>();
 				candidate.camera = Transform(json.at("camera"));
 				if (version >= 3) { candidate.postEffects = DecodePostEffects(json.at("postEffects")); }
 				const auto &objects = json.at("objects");
 				if (!objects.is_array()) { throw std::runtime_error("シーンの objects には配列が必要です"); }
 				for (const auto &item : objects) {
-					EditorObjectRecord object;
-					object.id = item.at("id").get<EditorObjectId>(); object.name = item.at("name").get<std::string>();
+					SceneObjectRecord object;
+					object.id = item.at("id").get<SceneObjectId>(); object.name = item.at("name").get<std::string>();
 					object.typeId = item.at("type").get<std::string>(); object.modelPath = item.at("model").get<std::string>();
 					object.visible = item.at("visible").get<bool>(); object.transform = Transform(item.at("transform")); object.settings = item.at("settings");
 					if (item.contains("tags")) { object.tags = item.at("tags").get<std::vector<std::string>>(); }
@@ -206,13 +206,13 @@ namespace MagEngine {
 			return true;
 		} catch (const std::exception &e) { error = e.what(); return false; }
 	}
-	bool EditorDocumentStore::Save(const std::filesystem::path &path, const EditorDocument &document, std::string &error, bool replaceExisting) {
+	bool SceneDocumentStore::Save(const std::filesystem::path &path, const SceneDocument &document, std::string &error, bool replaceExisting) {
 		return SaveImpl(path, document, error, replaceExisting, nullptr);
 	}
 
 	///=============================================================================
 	/// 最終照合と置換前の内容の退避
-	bool EditorDocumentStore::SaveImpl(const std::filesystem::path &path, const EditorDocument &document,
+	bool SceneDocumentStore::SaveImpl(const std::filesystem::path &path, const SceneDocument &document,
 		std::string &error, bool replaceExisting, void (*beforeReplace)(const std::filesystem::path &)) {
 		std::filesystem::path temporary;
 		try {
@@ -286,7 +286,7 @@ namespace MagEngine {
 			error = e.what(); return false;
 		}
 	}
-	bool EditorDocumentStore::ImportBlender(const std::filesystem::path &path, EditorDocument &document, std::string &error) {
+	bool SceneDocumentStore::ImportBlender(const std::filesystem::path &path, SceneDocument &document, std::string &error) {
 		try {
 			const auto bytes = Read(path);
 			auto candidate = DecodeLegacyScene(Json::parse(bytes));

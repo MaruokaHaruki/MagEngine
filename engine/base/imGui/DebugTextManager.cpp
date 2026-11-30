@@ -25,7 +25,7 @@ namespace MagEngine {
 		ClearAllTextsIncludingPersistent();
 		loadedFonts_.clear(); // ロード済みフォントもクリア
 
-		// NOTE: フォント設定はImguiSetupで行われるようになりました
+		// NOTE: フォント設定はImGuiSetupで行われるようになりました
 	}
 
 	void DebugTextManager::Finalize() {

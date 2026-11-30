@@ -7,7 +7,7 @@
 namespace MagEngine {
 	///=============================================================================
 	/// 履歴の操作
-	bool EditorHistory::Execute(EditorDocument &document, const EditorDocument &replacement) {
+	bool EditorHistory::Execute(SceneDocument &document, const SceneDocument &replacement) {
 		std::string error;
 		if (EqualDocument(document, replacement) || !ValidateDocument(replacement, error)) { return false; }
 		auto candidate = replacement;
@@ -18,7 +18,7 @@ namespace MagEngine {
 		document = std::move(candidate);
 		return true;
 	}
-	bool EditorHistory::Undo(EditorDocument &document) {
+	bool EditorHistory::Undo(SceneDocument &document) {
 		if (undo_.empty()) { return false; }
 		redo_.push_back(document);
 		const auto nextId = document.nextId;
@@ -26,7 +26,7 @@ namespace MagEngine {
 		document.nextId = (std::max)(document.nextId, nextId);
 		return true;
 	}
-	bool EditorHistory::Redo(EditorDocument &document) {
+	bool EditorHistory::Redo(SceneDocument &document) {
 		if (redo_.empty()) { return false; }
 		undo_.push_back(document);
 		const auto nextId = document.nextId;

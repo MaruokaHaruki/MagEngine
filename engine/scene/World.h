@@ -5,7 +5,7 @@
 #pragma once
 #include <span>
 
-#include "engine/editor/EditorDocument.h"
+#include "engine/scene/SceneDocument.h"
 #include <functional>
 #include <map>
 #include <memory>
@@ -17,7 +17,7 @@ namespace MagEngine {
     ///=============================================================================
     /// 実行時の参照と振る舞い
     struct ObjectHandle {
-        EditorObjectId id = 0;
+        SceneObjectId id = 0;
         uint64_t world = 0; // 再生し直して同じ配置IDが使われても区別する。
         explicit operator bool() const { return id != 0 && world != 0; }
     };
@@ -56,23 +56,23 @@ namespace MagEngine {
     class World {
     public:
         /// @brief モデルのローカル中心と全幅を返す境界の取得関数。
-        using ModelBox = std::function<std::pair<MagMath::Vector3, MagMath::Vector3>(const EditorObjectRecord &)>;
+        using ModelBox = std::function<std::pair<MagMath::Vector3, MagMath::Vector3>(const SceneObjectRecord &)>;
         /// @brief 判定と可視化で共有するワールド軸平行箱を返す。判定なしでは空を返す。
-        static std::optional<CollisionBox> GetCollisionBox(const EditorObjectRecord &record, const ModelBox &modelBox,
-            const EditorDocument *document = nullptr);
+        static std::optional<CollisionBox> GetCollisionBox(const SceneObjectRecord &record, const ModelBox &modelBox,
+            const SceneDocument *document = nullptr);
         /// @brief 静止箱とトリガーの移動判定で共有するワールド単位の許容幅。
         static constexpr float kContactTolerance = 1e-5f;
         /// @brief わずかな丸め誤差を許容して、静止箱の面や辺の接触を判定する。
         static bool Touching(const CollisionBox &first, const CollisionBox &second);
         /// @brief 実行文書を借りて生成する。文書より先に World を破棄する。
         /// @param modelBox 自動判定のモデル境界。未指定時は配置の物理設定にある箱を使う。
-        explicit World(EditorDocument &document, ModelBox modelBox = {});
+        explicit World(SceneDocument &document, ModelBox modelBox = {});
         World(const World &) = delete;
         World &operator=(const World &) = delete;
 
-        ObjectHandle Find(EditorObjectId id) const;
+        ObjectHandle Find(SceneObjectId id) const;
         /// @brief 必須の配置IDを解決する。対象が存在しない場合はID付きの例外を送出する。
-        ObjectHandle RequireObject(EditorObjectId id) const;
+        ObjectHandle RequireObject(SceneObjectId id) const;
         bool IsAlive(ObjectHandle handle) const;
         bool HasTag(ObjectHandle handle, std::string_view tag) const;
         /// @brief 現時点で生存する対象を返す。生成・削除の予約は反映後に検索へ現れる。
@@ -129,9 +129,9 @@ namespace MagEngine {
 
         /// @brief 次の更新境界で複製する。設定関数には新しいハンドルを渡す。
         using SpawnSetup = std::function<void(World &, ObjectHandle)>;
-        using SpawnValidator = std::function<bool(const EditorDocument &, std::string &)>;
+        using SpawnValidator = std::function<bool(const SceneDocument &, std::string &)>;
         void SetSpawnValidator(SpawnValidator validator) { spawnValidator_ = std::move(validator); }
-        void RequestSpawn(EditorObjectRecord record, SpawnSetup setup = {});
+        void RequestSpawn(SceneObjectRecord record, SpawnSetup setup = {});
         void RequestDestroy(ObjectHandle handle);
         /// @brief コンポーネント更新後に破棄、生成の順に予約を反映する。
         void Update(float dt);
@@ -139,25 +139,25 @@ namespace MagEngine {
     private:
         /// @brief 文書を書き換えるまで、生成用の配置値と生成後に実行する処理を保持する。
         struct SpawnRequest {
-            EditorObjectRecord record;
+            SceneObjectRecord record;
             SpawnSetup setup;
         };
 
-        EditorDocument &document_;
+        SceneDocument &document_;
         const uint64_t token_;
         ModelBox modelBox_;
         SpawnValidator spawnValidator_;
-        void ValidateSpawn(const EditorObjectRecord &record) const;
-        std::map<EditorObjectId, std::vector<std::unique_ptr<Component>>> components_;
+        void ValidateSpawn(const SceneObjectRecord &record) const;
+        std::map<SceneObjectId, std::vector<std::unique_ptr<Component>>> components_;
         /// @brief 配置ごとの落下速度と重力更新で生じた接触を保持する。
         struct GravityState {
             float velocity = 0;
             std::vector<ObjectContact> contacts;
         };
         void UpdateGravity(float dt);
-        std::map<EditorObjectId, GravityState> gravity_;
+        std::map<SceneObjectId, GravityState> gravity_;
         std::vector<SpawnRequest> spawns_;
-        std::vector<EditorObjectId> removals_;
+        std::vector<SceneObjectId> removals_;
     };
 
     ///=============================================================================

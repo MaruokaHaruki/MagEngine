@@ -1,10 +1,11 @@
 /*********************************************************************
- * \file SpriteEditorType.cpp
+ * \file SpriteObjectType.cpp
  * \brief 配置型「画像」：画面固定・空間固定・ビルボードの Sprite を描画へ接続する
  *********************************************************************/
-#include "BuiltinEditorTypes.h"
+#include "engine/scene/types/BuiltinObjectTypes.h"
 #include "engine/base/framework/EngineContext.h"
-#include "engine/editor/EditorDocumentStore.h"
+#include "engine/scene/SceneDocumentStore.h"
+#include "engine/scene/SceneTransform.h"
 #include "Camera.h"
 #include "DirectXCore.h"
 #include "Sprite.h"
@@ -30,9 +31,9 @@ namespace MagEngine {
 		///=============================================================================
 		/// 描画実体
 		/// @brief 配置された画像を所有し、空間画像と画面画像の設定を描画へ反映する。画像未設定なら何も描かない
-		class SpriteEditorInstance final : public EditorRenderable {
+		class SpriteEditorInstance final : public SceneRenderable {
 		public:
-			SpriteEditorInstance(const EngineContext &context, const EditorObjectRecord &record) : context_(context) {
+			SpriteEditorInstance(const EngineContext &context, const SceneObjectRecord &record) : context_(context) {
 				const auto texture = record.settings.value("texture", std::string{});
 				if (texture.empty()) { return; }
 				sprite_ = std::make_unique<Sprite>();
@@ -40,7 +41,7 @@ namespace MagEngine {
 				sprite_->SetAnchorPoint({0.5f, 0.5f});
 			}
 
-			void Update(const EditorObjectRecord &record, const EditorDocument &document, Camera &camera, const FrameTime &) override {
+			void Update(const SceneObjectRecord &record, const SceneDocument &document, Camera &camera, const FrameTime &) override {
 				if (!sprite_) { return; }
 				const auto &settings = record.settings;
 				const auto rgba = settings.value("color", std::array<float, 4>{1, 1, 1, 1});
@@ -63,7 +64,7 @@ namespace MagEngine {
 				if (sprite_) { sprite_->RegisterRenderables(world); }
 			}
 
-			EditorBounds GetBounds() const override { return {{-0.5f, -0.5f, -0.01f}, {0.5f, 0.5f, 0.01f}}; }
+			ObjectBounds GetBounds() const override { return {{-0.5f, -0.5f, -0.01f}, {0.5f, 0.5f, 0.01f}}; }
 
 		private:
 			const EngineContext &context_; // 非所有。Framework が所有し、Host より長く生存する
@@ -73,7 +74,7 @@ namespace MagEngine {
 		///=============================================================================
 		/// 検証
 		/// @brief 表示方式・色・アンカー・大きさ・オフセットの範囲と、画像がテクスチャフォルダー内に存在するか
-		bool ValidateSprite(const std::filesystem::path &textureRoot, const EditorObjectRecord &record, std::string &error) {
+		bool ValidateSprite(const std::filesystem::path &textureRoot, const SceneObjectRecord &record, std::string &error) {
 			try {
 				//========================================
 				// 設定値の範囲
@@ -116,7 +117,7 @@ namespace MagEngine {
 #ifdef _DEBUG
 		///=============================================================================
 		/// 設定 UI
-		bool DrawSpriteSettings(const std::filesystem::path &textureRoot, EditorObjectRecord &record, const EditorSettingsContext &ui) {
+		bool DrawSpriteSettings(const std::filesystem::path &textureRoot, SceneObjectRecord &record, const EditorSettingsContext &ui) {
 			auto &settings = record.settings;
 			bool changed = false;
 
@@ -177,7 +178,7 @@ namespace MagEngine {
 				}
 				return changed;
 			}
-			const auto parent = settings.value("parent", EditorObjectId{0});
+			const auto parent = settings.value("parent", SceneObjectId{0});
 			const auto *target = FindObject(ui.document, parent);
 			if (ImGui::BeginCombo("親", target ? target->name.c_str() : "なし")) {
 				if (ImGui::Selectable("なし", !parent)) {
@@ -203,23 +204,23 @@ namespace MagEngine {
 
 	///=============================================================================
 	/// 記述子
-	EditorTypeDescriptor CreateSpriteEditorType(const EngineContext &context, const std::filesystem::path &projectRoot) {
+	ObjectTypeDescriptor CreateSpriteObjectType(const EngineContext &context, const std::filesystem::path &projectRoot) {
 		const auto textureRoot = projectRoot / "resources/texture";
-		EditorTypeDescriptor type;
+		ObjectTypeDescriptor type;
 		type.typeId = "sprite";
 		type.displayName = "画像 (Sprite)";
 		type.transformOnlyUpdate = true;
-		type.validate = [textureRoot](const EditorObjectRecord &record, std::string &error) {
+		type.validate = [textureRoot](const SceneObjectRecord &record, std::string &error) {
 			return ValidateSprite(textureRoot, record, error);
 		};
-		type.renderAssetKey = [](const EditorObjectRecord &record) {
+		type.renderAssetKey = [](const SceneObjectRecord &record) {
 			return record.settings.value("texture", std::string{});
 		};
-		type.create = [&context](const EditorObjectRecord &record) {
+		type.create = [&context](const SceneObjectRecord &record) {
 			return std::make_unique<SpriteEditorInstance>(context, record);
 		};
 #ifdef _DEBUG
-		type.drawSettings = [textureRoot](EditorObjectRecord &record, const EditorSettingsContext &ui) {
+		type.drawSettings = [textureRoot](SceneObjectRecord &record, const EditorSettingsContext &ui) {
 			return DrawSpriteSettings(textureRoot, record, ui);
 		};
 #endif // _DEBUG

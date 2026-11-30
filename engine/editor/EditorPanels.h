@@ -3,8 +3,9 @@
  * \brief 選択・設定・資産・保存・再生をつなぐ制作パネル
  *********************************************************************/
 #pragma once
-#include "EditorPlaySession.h"
-#include "EditorTypeRegistry.h"
+#include "PlaySession.h"
+#include "engine/scene/ObjectTypeRegistry.h"
+#include "EditorViewportMath.h"
 #include <functional>
 #include <filesystem>
 struct ImDrawList;
@@ -22,10 +23,10 @@ namespace MagEngine {
 		/// @brief 専用ソースを Windows の関連付けで開く。
 		std::function<void()> openSceneSource;
 		std::function<uint64_t()> sceneTexture;
-		std::function<EditorBounds(const EditorObjectRecord &)> bounds;
-		std::function<void(EditorObjectId, MagMath::Vector3)> moveDuringPlay;
+		std::function<ObjectBounds(const SceneObjectRecord &)> bounds;
+		std::function<void(SceneObjectId, MagMath::Vector3)> moveDuringPlay;
 		/// @brief 再生中の回転をワールドへ要求する。角度はラジアン。
-		std::function<void(EditorObjectId, MagMath::Vector3)> rotateDuringPlay;
+		std::function<void(SceneObjectId, MagMath::Vector3)> rotateDuringPlay;
 		/// @brief 再生ビューがカメラマネージャーの選択に従うかを切り替える。
 		std::function<void(bool)> useGameCamera;
 	};
@@ -34,7 +35,7 @@ namespace MagEngine {
 	class EditorPanels {
 	public:
 		/// @param postEffects 非所有。画面効果パネルの候補と項目。nullptr ならパネルは何も表示しない
-		EditorPanels(EditorDocument &document, EditorDocument &saved, EditorHistory &history, EditorPlaySession &session, EditorTypeRegistry &registry, std::filesystem::path root,
+		EditorPanels(SceneDocument &document, SceneDocument &saved, EditorHistory &history, PlaySession &session, ObjectTypeRegistry &registry, std::filesystem::path root,
 			const PostEffectRegistry *postEffects = nullptr);
 		void Register(EditorUiSystem &system);
 		void Unregister(EditorUiSystem &system);
@@ -44,16 +45,16 @@ namespace MagEngine {
 		std::string sceneSourceName; // 制作ルートからの C++ ソースの表示用パス。
 		bool canDeleteScene = false;
 		std::string sceneNotice;
-		EditorObjectId selected = 0;
+		SceneObjectId selected = 0;
 		bool viewportFocused = false;
 		bool useGameCamera = false;
 		/// @brief 描画に使用したカメラとSpriteの論理サイズで、判定と操作の目印を重ねる。
-		void DrawRenderedOverlay(const EditorDocument &document, const MagMath::Matrix4x4 &viewProjection,
+		void DrawRenderedOverlay(const SceneDocument &document, const MagMath::Matrix4x4 &viewProjection,
 			const MagMath::Matrix4x4 &cameraWorld, MagMath::Vector2 spriteCanvasSize);
 		/// @brief 前フレームのフォーカスに加え、現在の入力位置が画像内か確認する
 		bool ContainsViewportPoint(MagMath::Vector2 point) const { return viewportFocused && point.x >= imageRect_.x && point.y >= imageRect_.y && point.x < imageRect_.x + imageRect_.width && point.y < imageRect_.y + imageRect_.height; }
 		/// @brief 編集確定前の候補も含む現在の文書
-		EditorDocument &ActiveDocument();
+		SceneDocument &ActiveDocument();
 		/// @brief 終了やモード切替より先に、現在の入力操作を確定する
 		void FinishEditing() {
 			FlushEdit();
@@ -71,25 +72,25 @@ namespace MagEngine {
 		/// @brief ドラッグ中の画面効果の値を 1 操作として履歴へ確定する。編集中でなければ何もしない
 		void FinishPostEffectEdit();
 		/// @brief 型固有の設定の変更を文書へ直接反映する。最初の変更で変更前の配置を記録する
-		void ApplySettingsPreview(EditorObjectRecord edited);
+		void ApplySettingsPreview(SceneObjectRecord edited);
 		/// @brief 型固有の設定の編集を 1 操作として履歴へ確定する。cancel なら変更前へ戻すだけ。編集中でなければ何もしない
 		void FinishSettingsEdit(bool cancel = false);
-		void Commit(EditorDocument candidate);
-		void TrackEdit(bool changed, const EditorDocument &before, std::string_view property);
+		void Commit(SceneDocument candidate);
+		void TrackEdit(bool changed, const SceneDocument &before, std::string_view property);
 		/// @brief 変更をプレビューし、再生時は物理制約を適用する。履歴は操作確定時に記録する。
-		void PreviewTransform(EditorObjectRecord &object, std::string_view property, MagMath::Vector3 value);
+		void PreviewTransform(SceneObjectRecord &object, std::string_view property, MagMath::Vector3 value);
 		void FlushEdit(bool cancel = false);
-		EditorDocument &document_, &saved_;
+		SceneDocument &document_, &saved_;
 		EditorHistory &history_;
-		EditorPlaySession &session_;
-		EditorTypeRegistry &registry_;
+		PlaySession &session_;
+		ObjectTypeRegistry &registry_;
 		std::filesystem::path root_;
 		std::vector<std::string> assets_;
 		std::string search_;
 		std::string modelSearch_; // 資産パネルのモデル検索欄。パネルの寿命と同じ
-		EditorObjectId tagInputObject_ = 0;
+		SceneObjectId tagInputObject_ = 0;
 		char tagInput_[128]{};
-		EditorDocument editStart_;
+		SceneDocument editStart_;
 		EditorPropertyKey editKey_;
 		nlohmann::json editValue_;
 		bool editing_ = false;
@@ -100,7 +101,7 @@ namespace MagEngine {
 		std::vector<EditorPropertyKey> selectedChanges_;
 		ViewportRect imageRect_;
 		ImDrawList *overlayDrawList_ = nullptr;
-		const EditorDocument *renderedDocument_ = nullptr; // Hostが所有する適用済み文書。パネル解除まで参照する。
+		const SceneDocument *renderedDocument_ = nullptr; // Hostが所有する適用済み文書。パネル解除まで参照する。
 		MagMath::Matrix4x4 renderedViewProjection_{};
 		MagMath::Matrix4x4 renderedCameraWorld_{};
 		MagMath::Vector2 renderedSpriteCanvasSize_{};
@@ -108,7 +109,7 @@ namespace MagEngine {
 		const PostEffectRegistry *postEffects_ = nullptr; // 非所有。Host が渡す Framework 所有の登録簿
 		std::vector<PostEffectEntry> postEffectEditStart_; // ドラッグ開始時の値。postEffectEditing_ の間だけ有効
 		bool postEffectEditing_ = false;
-		EditorObjectRecord settingsEditStart_; // 型固有の設定の編集開始時の配置。settingsEditing_ の間だけ有効
+		SceneObjectRecord settingsEditStart_; // 型固有の設定の編集開始時の配置。settingsEditing_ の間だけ有効
 		bool settingsEditing_ = false;
 	};
 }

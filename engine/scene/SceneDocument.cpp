@@ -1,8 +1,8 @@
 /*********************************************************************
- * \file EditorDocument.cpp
+ * \file SceneDocument.cpp
  * \brief 編集文書の整合性と値比較
  *********************************************************************/
-#include "EditorDocument.h"
+#include "engine/scene/SceneDocument.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -14,23 +14,23 @@ namespace MagEngine {
 		bool EqualVector(const MagMath::Vector3 &a, const MagMath::Vector3 &b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 		bool EqualTransform(const MagMath::Transform &a, const MagMath::Transform &b) { return EqualVector(a.scale, b.scale) && EqualVector(a.rotate, b.rotate) && EqualVector(a.translate, b.translate); }
 	}
-	bool IsValidEditorTransform(const MagMath::Transform &value) {
+	bool IsValidObjectTransform(const MagMath::Transform &value) {
 		return Finite(value.translate) && Finite(value.rotate) && Finite(value.scale) &&
 			value.scale.x > 0 && value.scale.y > 0 && value.scale.z > 0;
 	}
 	///=============================================================================
 	/// 文書操作
-	EditorObjectId AddObject(EditorDocument &document, EditorObjectRecord record) {
-		if (document.nextId == 0 || document.nextId == std::numeric_limits<EditorObjectId>::max()) { return 0; }
+	SceneObjectId AddObject(SceneDocument &document, SceneObjectRecord record) {
+		if (document.nextId == 0 || document.nextId == std::numeric_limits<SceneObjectId>::max()) { return 0; }
 		record.id = document.nextId;
 		document.objects.push_back(std::move(record));
 		return document.nextId++;
 	}
-	EditorObjectRecord *FindObject(EditorDocument &document, EditorObjectId id) {
+	SceneObjectRecord *FindObject(SceneDocument &document, SceneObjectId id) {
 		auto found = std::find_if(document.objects.begin(), document.objects.end(), [id](const auto &object) { return object.id == id; });
 		return found == document.objects.end() ? nullptr : &*found;
 	}
-	const EditorObjectRecord *FindObject(const EditorDocument &document, EditorObjectId id) {
+	const SceneObjectRecord *FindObject(const SceneDocument &document, SceneObjectId id) {
 		auto found = std::find_if(document.objects.begin(), document.objects.end(), [id](const auto &object) { return object.id == id; });
 		return found == document.objects.end() ? nullptr : &*found;
 	}
@@ -55,7 +55,7 @@ namespace MagEngine {
 		return {static_cast<ColliderMode>(mode), vector(value.at("center")), vector(value.at("size")),
 			value.at("gravity").get<bool>(), axes(value.at("lockPosition")), axes(value.at("lockRotation"))};
 	}
-	bool ValidateObjectOptions(const EditorObjectRecord &object, std::string &error) {
+	bool ValidateObjectOptions(const SceneObjectRecord &object, std::string &error) {
 		const auto &physics = object.physics;
 		if (physics.collider < ColliderMode::None || physics.collider > ColliderMode::Automatic ||
 			!Finite(physics.center) || !Finite(physics.size) ||
@@ -72,17 +72,17 @@ namespace MagEngine {
 		}
 		return true;
 	}
-	void ClearImageParent(EditorDocument &document, EditorObjectId removed) {
+	void ClearImageParent(SceneDocument &document, SceneObjectId removed) {
 		for (auto &object : document.objects) {
-			if (object.typeId == "sprite" && object.settings.value("parent", EditorObjectId{0}) == removed) {
+			if (object.typeId == "sprite" && object.settings.value("parent", SceneObjectId{0}) == removed) {
 				object.settings.erase("parent");
 			}
 		}
 	}
 
-	bool ValidateDocument(const EditorDocument &document, std::string &error, bool checkReferences) {
+	bool ValidateDocument(const SceneDocument &document, std::string &error, bool checkReferences) {
 		error.clear();
-		if (!document.nextId || !IsValidEditorTransform(document.camera)) { error = "文書IDまたはカメラが不正です"; return false; }
+		if (!document.nextId || !IsValidObjectTransform(document.camera)) { error = "文書IDまたはカメラが不正です"; return false; }
 		// NOTE: 登録済み ID と項目の範囲は PostEffectRegistry::Validate が見る。ここでは登録簿なしで分かる形だけを検査する。
 		if (document.postEffects.size() > kMaxPostEffectStack) {
 			error = "画面効果の段数が上限を超えています";
@@ -97,28 +97,28 @@ namespace MagEngine {
 				return false;
 			}
 		}
-		std::unordered_set<EditorObjectId> ids;
+		std::unordered_set<SceneObjectId> ids;
 		for (const auto &object : document.objects) {
 			if (!ValidateObjectOptions(object, error)) { return false; }
-			if (!object.id || object.id >= document.nextId || !ids.insert(object.id).second || !IsValidEditorTransform(object.transform) || !object.settings.is_object() || object.typeId.empty()) {
+			if (!object.id || object.id >= document.nextId || !ids.insert(object.id).second || !IsValidObjectTransform(object.transform) || !object.settings.is_object() || object.typeId.empty()) {
 				error = object.name + ": ID、Transformまたは設定構造が不正です";
 				return false;
 			}
 		}
-		// NOTE: 型固有の値は EditorTypeDescriptor::validate が見る。ここでは配置をまたぐ親参照だけを検査する
+		// NOTE: 型固有の値は ObjectTypeDescriptor::validate が見る。ここでは配置をまたぐ親参照だけを検査する
 		//       （画像の親子は SceneTransform・World・描画が共有する文書全体の契約のため）。
 		try {
 			for (const auto &object : document.objects) {
 				if (object.typeId != "sprite") { continue; }
-				std::unordered_set<EditorObjectId> chain{object.id};
-				auto parent = object.settings.value("parent", EditorObjectId{0});
+				std::unordered_set<SceneObjectId> chain{object.id};
+				auto parent = object.settings.value("parent", SceneObjectId{0});
 				while (checkReferences && parent) {
 					const auto *target = FindObject(document, parent);
 					if (!target || !chain.insert(parent).second) {
 						error = object.name + ": 画像の親が存在しないか循環しています";
 						return false;
 					}
-					parent = target->typeId == "sprite" ? target->settings.value("parent", EditorObjectId{0}) : 0;
+					parent = target->typeId == "sprite" ? target->settings.value("parent", SceneObjectId{0}) : 0;
 				}
 			}
 		} catch (const std::exception &e) {
@@ -126,11 +126,11 @@ namespace MagEngine {
 		}
 		return true;
 	}
-	bool EqualObjectConfiguration(const EditorObjectRecord &a, const EditorObjectRecord &b) {
+	bool EqualObjectConfiguration(const SceneObjectRecord &a, const SceneObjectRecord &b) {
 		return a.id == b.id && a.name == b.name && a.typeId == b.typeId && a.modelPath == b.modelPath &&
 			a.visible == b.visible && a.settings == b.settings && a.tags == b.tags && a.physics == b.physics;
 	}
-	bool EqualDocument(const EditorDocument &left, const EditorDocument &right) {
+	bool EqualDocument(const SceneDocument &left, const SceneDocument &right) {
 		if (!EqualTransform(left.camera, right.camera) || left.postEffects != right.postEffects || left.objects.size() != right.objects.size()) { return false; }
 		for (size_t i = 0; i < left.objects.size(); ++i) {
 			const auto &a = left.objects[i]; const auto &b = right.objects[i];

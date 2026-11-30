@@ -8,7 +8,7 @@
  * \note
  *********************************************************************/
 #include "LightManager.h"
-#include "ImguiSetup.h"
+#include "ImGuiSetup.h"
 #include "LineManager.h"
 #include "Logger.h"
 ///=============================================================================

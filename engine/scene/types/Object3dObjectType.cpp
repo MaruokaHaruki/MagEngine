@@ -1,8 +1,8 @@
 /*********************************************************************
- * \file Object3dEditorType.cpp
+ * \file Object3dObjectType.cpp
  * \brief 配置型「3D モデル」：モデル付きの Object3d を描画へ接続する
  *********************************************************************/
-#include "BuiltinEditorTypes.h"
+#include "engine/scene/types/BuiltinObjectTypes.h"
 #include "engine/base/framework/EngineContext.h"
 #include "ModelManager.h"
 #include "Object3d.h"
@@ -23,11 +23,11 @@ namespace MagEngine {
 		}
 
 		/// @brief 頂点の外接箱（モデル座標）。頂点がなければ空
-		EditorBounds ModelBounds(const Model &model) {
+		ObjectBounds ModelBounds(const Model &model) {
 			const auto &vertices = model.GetModelData().vertices;
 			if (vertices.empty()) { return {}; }
 			const auto &first = vertices.front().position;
-			EditorBounds bounds{{first.x, first.y, first.z}, {first.x, first.y, first.z}};
+			ObjectBounds bounds{{first.x, first.y, first.z}, {first.x, first.y, first.z}};
 			for (const auto &vertex : vertices) {
 				bounds.min.x = (std::min)(bounds.min.x, vertex.position.x);
 				bounds.min.y = (std::min)(bounds.min.y, vertex.position.y);
@@ -42,9 +42,9 @@ namespace MagEngine {
 		///=============================================================================
 		/// 描画実体
 		/// @brief 配置されたモデルの描画実体と選択用境界を保持する。モデル未設定なら何も描かない
-		class Object3dEditorInstance final : public EditorRenderable {
+		class Object3dEditorInstance final : public SceneRenderable {
 		public:
-			Object3dEditorInstance(const EngineContext &context, const EditorObjectRecord &record) {
+			Object3dEditorInstance(const EngineContext &context, const SceneObjectRecord &record) {
 				if (record.modelPath.empty()) { return; }
 				const auto name = ModelName(record.modelPath);
 				context.modelManager->LoadModel(name);
@@ -56,7 +56,7 @@ namespace MagEngine {
 				bounds_ = ModelBounds(*model);
 			}
 
-			void Update(const EditorObjectRecord &record, const EditorDocument &, Camera &camera, const FrameTime &) override {
+			void Update(const SceneObjectRecord &record, const SceneDocument &, Camera &camera, const FrameTime &) override {
 				if (!object_) { return; }
 				object_->SetTransform(record.transform);
 				object_->SetCamera(&camera);
@@ -67,17 +67,17 @@ namespace MagEngine {
 				if (object_) { object_->RegisterRenderables(world); }
 			}
 
-			EditorBounds GetBounds() const override { return bounds_; }
+			ObjectBounds GetBounds() const override { return bounds_; }
 
 		private:
 			std::unique_ptr<Object3d> object_;
-			EditorBounds bounds_;
+			ObjectBounds bounds_;
 		};
 	}
 
 	///=============================================================================
 	/// モデル境界
-	EditorBounds LoadModelBounds(const EngineContext &context, const std::string &modelPath) {
+	ObjectBounds LoadModelBounds(const EngineContext &context, const std::string &modelPath) {
 		const auto name = ModelName(modelPath);
 		context.modelManager->LoadModel(name);
 		const auto *model = context.modelManager->FindModel(name);
@@ -87,21 +87,21 @@ namespace MagEngine {
 
 	///=============================================================================
 	/// 記述子
-	EditorTypeDescriptor CreateObject3dEditorType(const EngineContext &context, const std::filesystem::path &) {
-		EditorTypeDescriptor type;
+	ObjectTypeDescriptor CreateObject3dObjectType(const EngineContext &context, const std::filesystem::path &) {
+		ObjectTypeDescriptor type;
 		type.typeId = "object3d";
 		type.displayName = "3Dモデル";
 		type.transformOnlyUpdate = true;
-		type.validate = [](const EditorObjectRecord &record, std::string &error) {
+		type.validate = [](const SceneObjectRecord &record, std::string &error) {
 			if (record.settings.empty()) { return true; }
 			error = record.name + ": 初期版Object3dの設定はTransform・モデル・表示に限定します";
 			return false;
 		};
-		type.create = [&context](const EditorObjectRecord &record) {
+		type.create = [&context](const SceneObjectRecord &record) {
 			return std::make_unique<Object3dEditorInstance>(context, record);
 		};
 #ifdef _DEBUG
-		type.drawSettings = [](EditorObjectRecord &record, const EditorSettingsContext &) {
+		type.drawSettings = [](SceneObjectRecord &record, const EditorSettingsContext &) {
 			ImGui::TextWrapped("モデル: %s", record.modelPath.empty() ? "未設定（空オブジェクト）" : record.modelPath.c_str());
 			ImGui::TextWrapped("下の資産一覧でモデルを選択すると、この対象へ設定します。");
 			return false;

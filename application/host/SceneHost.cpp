@@ -1,8 +1,8 @@
 /*********************************************************************
- * \file EditorHost.cpp
+ * \file SceneHost.cpp
  * \brief フレーム境界で編集値を実体へ適用し、既存ゲームと分離する
  *********************************************************************/
-#include "EditorHost.h"
+#include "SceneHost.h"
 #include "application/scene/GameScene.h"
 #include "application/scene/SceneSources.h"
 #include "CameraManager.h"
@@ -13,7 +13,7 @@
 #include "Input.h"
 #include "WinApp.h"
 #include "PostEffectManager.h"
-#include "engine/editor/types/BuiltinEditorTypes.h"
+#include "engine/scene/types/BuiltinObjectTypes.h"
 #include <cmath>
 #ifdef _DEBUG
 #include "imgui.h"
@@ -28,12 +28,12 @@
 namespace MagEngine {
 	///=============================================================================
 	/// 初期化と型の接続
-	void EditorHost::Initialize(const EngineContext &context, const EditorLaunchOptions &options) {
+	void SceneHost::Initialize(const EngineContext &context, const LaunchOptions &options) {
 		context_ = &context; options_ = options;
-		store_ = std::make_unique<EditorDocumentStore>(options.projectRoot, &registry_, &context.postEffects->GetRegistry());
+		store_ = std::make_unique<SceneDocumentStore>(options.projectRoot, &registry_, &context.postEffects->GetRegistry());
 		panels_ = std::make_unique<EditorPanels>(document_, saved_, history_, session_, registry_, options.projectRoot, &context.postEffects->GetRegistry());
 		// NOTE: 同梱の型を先に登録し、作品側の型を後から足す（同じ ID は先勝ちで拒否される）。
-		if (!RegisterBuiltinEditorTypes(registry_, context, options.projectRoot)) { throw std::runtime_error("同梱の配置型を登録できません"); }
+		if (!RegisterBuiltinObjectTypes(registry_, context, options.projectRoot)) { throw std::runtime_error("同梱の配置型を登録できません"); }
 		if (typeRegistration_) { typeRegistration_(registry_, context); }
 		if (!options.scene.empty() && !OpenScene(options.projectRoot / options.scene) && !options.editor) {
 			throw std::runtime_error(panels_->error);
@@ -56,7 +56,7 @@ namespace MagEngine {
 		panels_->actions.play = [this] { request_ = Request::Play; };
 		panels_->actions.stop = [this] { request_ = Request::Stop; };
 		panels_->actions.bounds = [this](const auto &record) { return Bounds(record); };
-		panels_->actions.moveDuringPlay = [this](EditorObjectId id, MagMath::Vector3 target) {
+		panels_->actions.moveDuringPlay = [this](SceneObjectId id, MagMath::Vector3 target) {
 			if (!runtimeWorld_) { return; }
 			const auto handle = runtimeWorld_->Find(id);
 			if (const auto *transform = runtimeWorld_->TryGetTransform(handle)) {
@@ -73,7 +73,7 @@ namespace MagEngine {
 				}
 			}
 		};
-		panels_->actions.rotateDuringPlay = [this](EditorObjectId id, MagMath::Vector3 radians) {
+		panels_->actions.rotateDuringPlay = [this](SceneObjectId id, MagMath::Vector3 radians) {
 			if (runtimeWorld_) { runtimeWorld_->SetRotation(runtimeWorld_->Find(id), radians); }
 		};
 		panels_->actions.useGameCamera = [this](bool enabled) {
@@ -90,12 +90,12 @@ namespace MagEngine {
 			if (!ApplyDocument(document_, error)) { throw std::runtime_error(error); }
 		}
 	}
-	EditorBounds EditorHost::Bounds(const EditorObjectRecord &record) const {
+	ObjectBounds SceneHost::Bounds(const SceneObjectRecord &record) const {
 		// NOTE: 設定から決まる境界は記述子、読み込んだ資産から決まる境界は描画実体が持つ。
 		if (const auto *type = registry_.Find(record.typeId); type && type->getBounds) { return type->getBounds(record); }
-		const auto found = bounds_.find(record.id); return found == bounds_.end() ? EditorBounds{} : found->second;
+		const auto found = bounds_.find(record.id); return found == bounds_.end() ? ObjectBounds{} : found->second;
 	}
-	bool EditorHost::ApplyDocument(const EditorDocument &document, std::string &error) {
+	bool SceneHost::ApplyDocument(const SceneDocument &document, std::string &error) {
 		if (!store_->ValidateAssets(document, error)) { return false; }
 		try {
 			bool sameModels = hasApplied_ && document.objects.size() == applied_.objects.size();
@@ -108,9 +108,9 @@ namespace MagEngine {
 			}
 			// GPUが参照中のObject3d定数バッファを交換・破棄しない。
 			// 既存実体は型とモデルが一致する場合に再利用する。
-			std::map<EditorObjectId, std::unique_ptr<EditorRenderable>> candidate;
-			std::map<EditorObjectId, EditorBounds> bounds;
-			std::vector<EditorObjectId> retained;
+			std::map<SceneObjectId, std::unique_ptr<SceneRenderable>> candidate;
+			std::map<SceneObjectId, ObjectBounds> bounds;
+			std::vector<SceneObjectId> retained;
 			for (const auto &record : document.objects) {
 				const auto *type = registry_.Find(record.typeId);
 				if (!type) { error = record.typeId + ": 型が未登録です"; return false; }
@@ -137,15 +137,15 @@ namespace MagEngine {
 	}
 	///=============================================================================
 	/// 実行中の姿勢反映
-	bool EditorHost::TryApplyTransforms(const EditorDocument &document) {
+	bool SceneHost::TryApplyTransforms(const SceneDocument &document) {
 		if (!hasApplied_ || document.nextId != applied_.nextId || document.objects.size() != applied_.objects.size() || document.postEffects != applied_.postEffects ||
-			!IsValidEditorTransform(document.camera)) { return false; }
+			!IsValidObjectTransform(document.camera)) { return false; }
 		// 外部登録型は独自の姿勢制約を持てるため、通常の検証を通す。
 		for (size_t index = 0; index < document.objects.size(); ++index) {
 			const auto &record = document.objects[index];
 			const auto *type = registry_.Find(record.typeId);
 			if (!type || !type->transformOnlyUpdate ||
-				!EqualObjectConfiguration(record, applied_.objects[index]) || !IsValidEditorTransform(record.transform)) {
+				!EqualObjectConfiguration(record, applied_.objects[index]) || !IsValidObjectTransform(record.transform)) {
 				return false;
 			}
 		}
@@ -158,7 +158,7 @@ namespace MagEngine {
 	}
 	///=============================================================================
 	/// 保存と状態切替はフレーム境界で行う
-	bool EditorHost::Save(bool choosePath) {
+	bool SceneHost::Save(bool choosePath) {
 		try {
 			auto destination = scenePath_;
 			bool replaceExisting = false;
@@ -213,8 +213,8 @@ namespace MagEngine {
 			return false;
 		}
 	}
-	bool EditorHost::OpenScene(const std::filesystem::path &path, bool importBlender, bool allowExternal) {
-		EditorDocument candidate;
+	bool SceneHost::OpenScene(const std::filesystem::path &path, bool importBlender, bool allowExternal) {
+		SceneDocument candidate;
 		bool requiresSaveAs = importBlender;
 		// 描画実体の生成まで成功してから、外部変更の照合に使う読込時点を更新する。
 		auto candidateStore = *store_;
@@ -223,7 +223,7 @@ namespace MagEngine {
 		if (!loaded || !ApplyDocument(candidate, panels_->error)) { return false; }
 		*store_ = std::move(candidateStore);
 		document_ = std::move(candidate);
-		saved_ = importBlender ? EditorDocument{} : document_;
+		saved_ = importBlender ? SceneDocument{} : document_;
 		scenePath_ = path;
 		requiresSaveAs_ = requiresSaveAs;
 		history_.Reset();
@@ -232,7 +232,7 @@ namespace MagEngine {
 		EnsureCurrentSceneSource();
 		return true;
 	}
-	void EditorHost::UpdateSceneLabel() {
+	void SceneHost::UpdateSceneLabel() {
 		auto path = scenePath_.lexically_relative(options_.projectRoot);
 		if (path.empty() || *path.begin() == "..") { path = scenePath_; }
 		const auto text = path.generic_u8string();
@@ -241,7 +241,7 @@ namespace MagEngine {
 	}
 	///=============================================================================
 	/// 制作シーンと専用 C++ ソースの管理
-	void EditorHost::EnsureCurrentSceneSource() {
+	void SceneHost::EnsureCurrentSceneSource() {
 		panels_->sceneNotice.clear();
 		panels_->sceneSourceName.clear();
 		sceneSourcePath_.clear();
@@ -264,7 +264,7 @@ namespace MagEngine {
 			panels_->sceneNotice = "シーン用 C++ を生成しました。Play で動かすには再ビルドしてください。";
 		}
 	}
-	void EditorHost::ResetToEmptyScene() {
+	void SceneHost::ResetToEmptyScene() {
 		document_ = {};
 		saved_ = {};
 		scenePath_.clear();
@@ -275,7 +275,7 @@ namespace MagEngine {
 		panels_->sceneName.clear();
 		EnsureCurrentSceneSource();
 	}
-	void EditorHost::DeleteCurrentScene() {
+	void SceneHost::DeleteCurrentScene() {
 		if (!panels_->canDeleteScene || session_.IsRunning()) { return; }
 		if (!session_.Pending().empty()) {
 			panels_->error = "削除の前に Play 中の変更の反映候補を確定してください";
@@ -295,7 +295,7 @@ namespace MagEngine {
 		const auto relative = archive.lexically_relative(options_.projectRoot).generic_u8string();
 		panels_->sceneNotice = "シーンを退避しました: " + std::string(relative.begin(), relative.end());
 	}
-	bool EditorHost::CanClose() {
+	bool SceneHost::CanClose() {
 		if (!panels_) { return true; }
 		panels_->FinishEditing();
 		if (!session_.Pending().empty()) { StopRuntime(); panels_->error = "制作操作の反映候補を選んで反映するか、残りを破棄してください"; return false; }
@@ -305,13 +305,13 @@ namespace MagEngine {
 		if (result == IDYES) { return Save(); }
 		return true;
 	}
-	void EditorHost::SetSceneFactory(SceneFactory factory) {
+	void SceneHost::SetSceneFactory(SceneFactory factory) {
 		sceneFactory_ = std::move(factory);
 		if (!options_.editor && !StartRuntime()) {
 			throw std::runtime_error(panels_->error);
 		}
 	}
-	bool EditorHost::StartRuntime() {
+	bool SceneHost::StartRuntime() {
 		if (!session_.Start(document_, panels_->error)) { return false; }
 		hasApplied_ = false;
 		try {
@@ -321,7 +321,7 @@ namespace MagEngine {
 				camera->Update();
 			}
 			runtimeWorld_ = std::make_unique<World>(session_.Runtime(),
-				[this, cache = std::map<std::string, EditorBounds>{}](const EditorObjectRecord &record) mutable {
+				[this, cache = std::map<std::string, ObjectBounds>{}](const SceneObjectRecord &record) mutable {
 					auto found = cache.find(record.modelPath);
 					if (found == cache.end()) {
 						found = cache.emplace(record.modelPath, LoadModelBounds(*context_, record.modelPath)).first;
@@ -332,7 +332,7 @@ namespace MagEngine {
 					return std::pair{(bounds.min + bounds.max) * 0.5f,
 						MagMath::Vector3{(std::max)(size.x, minimum), (std::max)(size.y, minimum), (std::max)(size.z, minimum)}};
 				});
-			runtimeWorld_->SetSpawnValidator([this](const EditorDocument &candidate, std::string &error) {
+			runtimeWorld_->SetSpawnValidator([this](const SceneDocument &candidate, std::string &error) {
 				return store_->ValidateAssets(candidate, error);
 			});
 			runtimeScene_ = sceneFactory_ ? sceneFactory_(scenePath_) : nullptr;
@@ -348,7 +348,7 @@ namespace MagEngine {
 		StopRuntime();
 		return false;
 	}
-	void EditorHost::StopRuntime() {
+	void SceneHost::StopRuntime() {
 		runtimeScene_.reset();
 		runtimeWorld_.reset();
 		runtimeStep_.Reset();
@@ -361,7 +361,7 @@ namespace MagEngine {
 			context_->cameraManager->SetViewportCamera(&camera_);
 		}
 	}
-	void EditorHost::ProcessRequest() {
+	void SceneHost::ProcessRequest() {
 		const auto request = request_; request_ = Request::None;
 		if (request == Request::None) { return; }
 		if (request == Request::Save || request == Request::SaveAs) { Save(request == Request::SaveAs); return; }
@@ -389,7 +389,7 @@ namespace MagEngine {
 			panels_->error = "読込元の選択画面を開けません";
 		}
 	}
-	void EditorHost::Update(const FrameTime &frameTime) {
+	void SceneHost::Update(const FrameTime &frameTime) {
 		const auto renderSize = context_->graphics->GetRenderSize();
 		if (renderSize.width && renderSize.height) {
 			camera_.SetAspectRatio(static_cast<float>(renderSize.width) / renderSize.height);
@@ -444,14 +444,14 @@ namespace MagEngine {
 		panels_->DrawRenderedOverlay(applied_, activeCamera->GetViewProjectionMatrix(), activeCamera->GetWorldMatrix(),
 			{static_cast<float>(window.GetWindowWidth()), static_cast<float>(window.GetWindowHeight())});
 	}
-	void EditorHost::RegisterRenderables(RenderWorld &world) {
+	void SceneHost::RegisterRenderables(RenderWorld &world) {
 		if (!context_) { return; }
 		const auto &document = hasApplied_ ? applied_ : document_;
 		// NOTE: 画面効果は描画登録と同じフレームの文書を使う。Play 中は実行文書の値になる。
 		context_->postEffects->SetStack(document.postEffects);
 		for (const auto &record : document.objects) { const auto found = objects_.find(record.id); if (record.visible && found != objects_.end()) { found->second->RegisterRenderables(world); } }
 	}
-	void EditorHost::Finalize() {
+	void SceneHost::Finalize() {
 		if (!context_) { return; }
 		StopRuntime();
 #ifdef _DEBUG

@@ -21,10 +21,10 @@
 #endif
 
 namespace MagEngine {
-	EditorPanels::EditorPanels(EditorDocument &d, EditorDocument &s, EditorHistory &h, EditorPlaySession &p, EditorTypeRegistry &r, std::filesystem::path root,
+	EditorPanels::EditorPanels(SceneDocument &d, SceneDocument &s, EditorHistory &h, PlaySession &p, ObjectTypeRegistry &r, std::filesystem::path root,
 		const PostEffectRegistry *postEffects)
 		: document_(d), saved_(s), history_(h), session_(p), registry_(r), root_(std::move(root)), postEffects_(postEffects) {}
-	EditorDocument &EditorPanels::ActiveDocument() { return session_.IsRunning() ? session_.Runtime() : document_; }
+	SceneDocument &EditorPanels::ActiveDocument() { return session_.IsRunning() ? session_.Runtime() : document_; }
 #ifdef _DEBUG
 	namespace {
 		bool Text(const char *label, std::string &value) {
@@ -36,11 +36,11 @@ namespace MagEngine {
 			value = buffer.data(); return true;
 		}
 
-		bool IsScreenSprite(const EditorObjectRecord &object) {
+		bool IsScreenSprite(const SceneObjectRecord &object) {
 			return object.typeId == "sprite" && object.settings.value("mode", 0) == 0;
 		}
 
-		MagMath::Vector3 GizmoOrigin(const EditorObjectRecord &object, const EditorDocument &document, const MagMath::Matrix4x4 &cameraWorld) {
+		MagMath::Vector3 GizmoOrigin(const SceneObjectRecord &object, const SceneDocument &document, const MagMath::Matrix4x4 &cameraWorld) {
 			if (object.typeId != "sprite") { return object.transform.translate; }
 			const auto world = GetSpatialSpriteWorld(object, document, cameraWorld);
 			return {world.m[3][0], world.m[3][1], world.m[3][2]};
@@ -69,7 +69,7 @@ namespace MagEngine {
         system.SetToolbar({}); system.SetFileMenu({}); system.SetBeforeLayoutChange({}); system.SetAdditionalMessages({}); system.GetViewport().SetOverlay({}); system_ = nullptr;
 		renderedDocument_ = nullptr;
     }
-	void EditorPanels::Commit(EditorDocument candidate) {
+	void EditorPanels::Commit(SceneDocument candidate) {
 		if (!ValidateDocument(candidate, error)) { return; }
 		for (const auto &record : candidate.objects) { const auto *type = registry_.Find(record.typeId); if (!type || (type->validate && !type->validate(record, error))) { return; } }
 		if (!session_.IsRunning()) { history_.Execute(document_, candidate); return; }
@@ -89,12 +89,12 @@ namespace MagEngine {
 		if (!original) { return; }
 		CommitEditorProperty(ActiveDocument(), history_, session_.IsRunning() ? &session_ : nullptr, editKey_, ReadEditorProperty(*original, editKey_.property), editValue_, cancel, error);
 	}
-	void EditorPanels::TrackEdit(bool changed, const EditorDocument &before, std::string_view property) {
+	void EditorPanels::TrackEdit(bool changed, const SceneDocument &before, std::string_view property) {
 		if ((ImGui::IsItemActivated() || changed) && !editing_) { editStart_ = before; editKey_ = {selected, std::string(property)}; editing_ = true; editValue_ = ReadEditorProperty(*FindObject(before, selected), property); }
 		if (changed) { if (const auto *object = FindObject(ActiveDocument(), selected)) { editValue_ = ReadEditorProperty(*object, property); } }
 		if (editing_ && ImGui::IsItemDeactivated()) { FlushEdit(); }
 	}
-	void EditorPanels::PreviewTransform(EditorObjectRecord &object, std::string_view property, MagMath::Vector3 value) {
+	void EditorPanels::PreviewTransform(SceneObjectRecord &object, std::string_view property, MagMath::Vector3 value) {
 		if (session_.IsRunning()) {
 			if (property == "position" && actions.moveDuringPlay) { actions.moveDuringPlay(object.id, value); return; }
 			if (property == "rotation" && actions.rotateDuringPlay) { actions.rotateDuringPlay(object.id, value); return; }
@@ -309,7 +309,7 @@ namespace MagEngine {
 		// 描画形式（登録順の型から選ぶ）
 		const auto &types = registry_.Ordered();
 		const auto *current = registry_.Find(object->typeId);
-		const auto typeLabel = [](const EditorTypeDescriptor &type) {
+		const auto typeLabel = [](const ObjectTypeDescriptor &type) {
 			return type.displayName.empty() ? type.typeId.c_str() : type.displayName.c_str();
 		};
 		ImGui::BeginDisabled(session_.IsRunning());
@@ -346,7 +346,7 @@ namespace MagEngine {
 		// 記述子の UI は複数の部品を持つため、どの部品も操作されていない状態を確定の合図にする。
 		if (settingsEditing_ && !ImGui::IsAnyItemActive()) { FinishSettingsEdit(); }
 	}
-	void EditorPanels::ApplySettingsPreview(EditorObjectRecord edited) {
+	void EditorPanels::ApplySettingsPreview(SceneObjectRecord edited) {
 		if (!settingsEditing_) {
 			// 進行中の姿勢操作を先に確定し、その結果を変更前として残す。
 			FlushEdit();
@@ -434,7 +434,7 @@ namespace MagEngine {
 
 		//========================================
 		// 一覧（並べ替え・有効切替・削除は 1 操作ずつ履歴へ）
-		std::optional<EditorDocument> structural;
+		std::optional<SceneDocument> structural;
 		for (size_t index = 0; index < document_.postEffects.size(); ++index) {
 			auto &entry = document_.postEffects[index];
 			const auto *descriptor = postEffects_->Find(entry.id);
@@ -572,12 +572,12 @@ namespace MagEngine {
 				float nearest = 1e30f;
 				for (const auto &o : renderedDocument_->objects) {
 					if (!o.visible || IsScreenSprite(o) || (o.typeId == "sprite" && o.settings.value("texture", std::string{}).empty())) { continue; }
-					const auto bounds = actions.bounds ? actions.bounds(o) : EditorBounds{};
+					const auto bounds = actions.bounds ? actions.bounds(o) : ObjectBounds{};
 					auto pose = o.transform;
 					if (o.typeId == "cloud") { pose.rotate = {}; } // 雲の描画領域は常にワールド軸平行。
 					const auto hit = o.typeId == "sprite"
-						? IntersectEditorBounds(*ray, bounds, GetSpatialSpriteWorld(o, *renderedDocument_, renderedCameraWorld_))
-						: IntersectEditorBounds(*ray, bounds, pose);
+						? IntersectObjectBounds(*ray, bounds, GetSpatialSpriteWorld(o, *renderedDocument_, renderedCameraWorld_))
+						: IntersectObjectBounds(*ray, bounds, pose);
 					if (hit && *hit < nearest) { nearest = *hit; selected = o.id; }
 				}
 			}
@@ -609,7 +609,7 @@ namespace MagEngine {
 		}
 		if (!ImGui::IsWindowFocused() && editing_ && axis_ >= 0) { FlushEdit(); axis_ = -1; }
 	}
-	void EditorPanels::DrawRenderedOverlay(const EditorDocument &document, const MagMath::Matrix4x4 &viewProjection,
+	void EditorPanels::DrawRenderedOverlay(const SceneDocument &document, const MagMath::Matrix4x4 &viewProjection,
 		const MagMath::Matrix4x4 &cameraWorld, MagMath::Vector2 spriteCanvasSize) {
 		renderedDocument_ = &document;
 		renderedViewProjection_ = viewProjection;
@@ -631,8 +631,8 @@ namespace MagEngine {
 		};
 		draw->PushClipRect({rect.x, rect.y}, {rect.x + rect.width, rect.y + rect.height}, true);
 		std::vector<CollisionBox> boxes;
-		const World::ModelBox modelBox = [this](const EditorObjectRecord &record) {
-			const auto bounds = actions.bounds ? actions.bounds(record) : EditorBounds{};
+		const World::ModelBox modelBox = [this](const SceneObjectRecord &record) {
+			const auto bounds = actions.bounds ? actions.bounds(record) : ObjectBounds{};
 			const auto size = bounds.max - bounds.min;
 			constexpr float minimum = 0.001f;
 			return std::pair{(bounds.min + bounds.max) * 0.5f,
@@ -694,12 +694,12 @@ namespace MagEngine {
 		draw->PopClipRect();
 	}
 #else
-	void EditorPanels::DrawRenderedOverlay(const EditorDocument &, const MagMath::Matrix4x4 &, const MagMath::Matrix4x4 &, MagMath::Vector2) {}
+	void EditorPanels::DrawRenderedOverlay(const SceneDocument &, const MagMath::Matrix4x4 &, const MagMath::Matrix4x4 &, MagMath::Vector2) {}
 	void EditorPanels::Register(EditorUiSystem &) {}
 	void EditorPanels::Unregister(EditorUiSystem &) {}
 	void EditorPanels::FlushEdit(bool) {}
 	void EditorPanels::FinishPostEffectEdit() {}
-	void EditorPanels::ApplySettingsPreview(EditorObjectRecord) {}
+	void EditorPanels::ApplySettingsPreview(SceneObjectRecord) {}
 	void EditorPanels::FinishSettingsEdit(bool) {}
 #endif
 }

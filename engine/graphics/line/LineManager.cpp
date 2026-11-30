@@ -7,7 +7,7 @@
  * \note
  *********************************************************************/
 #include "LineManager.h"
-#include "ImguiSetup.h"
+#include "ImGuiSetup.h"
 #include "Logger.h"
 #include <format>
 //========================================

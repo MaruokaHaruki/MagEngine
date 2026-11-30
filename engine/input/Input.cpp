@@ -1,5 +1,5 @@
 #include "Input.h"
-#include "ImguiSetup.h"
+#include "ImGuiSetup.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>

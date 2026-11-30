@@ -1,12 +1,12 @@
 /*********************************************************************
- * \file   ImguiSetup.cpp
+ * \file   ImGuiSetup.cpp
  * \brief  ImGui セットアップと管理クラスの実装
  *
  * \author Harukichimaru
  * \date   December 2024
  * \note   ImGui初期化、スタイル設定、イベント処理の実装
  *********************************************************************/
-#include "ImguiSetup.h"
+#include "ImGuiSetup.h"
 #include "EditorTheme.h"
 #include <filesystem>
 #include <psapi.h>
@@ -18,7 +18,7 @@
 namespace MagEngine {
 	///=============================================================================
 	///						初期化
-	void ImguiSetup::Initialize(WinApp *winApp, DirectXCore *dxCore, Style style) {
+	void ImGuiSetup::Initialize(WinApp *winApp, DirectXCore *dxCore, Style style) {
 		//========================================
 		// ポインタの受取
 		winApp_ = winApp; // ウィンドウズアプリケーションクラス
@@ -83,7 +83,7 @@ namespace MagEngine {
 		init.SrvDescriptorHeap = dxCore_->GetResourceAllocator().GetHeap();
 		init.UserData = this;
 		init.SrvDescriptorAllocFn = [](ImGui_ImplDX12_InitInfo *info, D3D12_CPU_DESCRIPTOR_HANDLE *cpu, D3D12_GPU_DESCRIPTOR_HANDLE *gpu) {
-			const auto &slot = static_cast<ImguiSetup *>(info->UserData)->fontDescriptor_;
+			const auto &slot = static_cast<ImGuiSetup *>(info->UserData)->fontDescriptor_;
 			*cpu = slot.cpuHandle;
 			*gpu = slot.gpuHandle;
 		};
@@ -97,13 +97,13 @@ namespace MagEngine {
 		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 	}
 
-	void ImguiSetup::StyleColorsEditorDark(ImGuiStyle &style) {
+	void ImGuiSetup::StyleColorsEditorDark(ImGuiStyle &style) {
 		ApplyEditorTheme(style, dpiScale_);
 	}
 
 	///=============================================================================
 	/// ImGuiの受付開始処理
-	void ImguiSetup::Begin() {
+	void ImGuiSetup::Begin() {
 		ApplyDpi(winApp_->GetDpiScale());
 		//========================================
 		// ImGuiのフレーム開始
@@ -114,7 +114,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						ImGuiの受付終了処理
-	void ImguiSetup::End() {
+	void ImGuiSetup::End() {
 		//========================================
 		// ImGuiのフレーム終了
 		ImGui::Render(); // ImGuiのレンダリング
@@ -122,7 +122,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						ImGuiの描画
-	void ImguiSetup::Draw() {
+	void ImGuiSetup::Draw() {
 		//========================================
 		// GPUコマンドの発行
 		ID3D12GraphicsCommandList *commandList = dxCore_->GetCommandList().Get();
@@ -136,7 +136,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						終了処理
-	void ImguiSetup::Finalize() {
+	void ImGuiSetup::Finalize() {
 		//========================================
 		// ImGuiの終了処理
 		ImGui_ImplDX12_Shutdown();	// ImGuiのDirectX12サポート終了
@@ -148,7 +148,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						ImGuiのサイバースタイル
-	void ImguiSetup::StyleColorsCyberGreen(ImGuiStyle &style) {
+	void ImGuiSetup::StyleColorsCyberGreen(ImGuiStyle &style) {
 		//========================================
 		// スタイルの設定
 		style.WindowRounding = 0.0f; // ウィンドウの角を丸くする
@@ -212,7 +212,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	///
-	void ImguiSetup::StyleColorsDarkGreen(ImGuiStyle &style) {
+	void ImGuiSetup::StyleColorsDarkGreen(ImGuiStyle &style) {
 		//========================================
 		// スタイルの設定
 		style.WindowRounding = 5.0f; // ウィンドウの角を丸くする
@@ -245,7 +245,7 @@ namespace MagEngine {
 		colors[ImGuiCol_PopupBg] = ImVec4(0.1f, 0.1f, 0.1f, 0.5f);			 // ポップアップ背景（透過）
 	}
 
-	void ImguiSetup::ShowPerformanceMonitor() {
+	void ImGuiSetup::ShowPerformanceMonitor() {
 		// Windowの表示状態とBegin/EndはEditorUiSystemが管理する。
 		{
 			// FPSの表示
@@ -324,9 +324,9 @@ namespace MagEngine {
 // GrabRounding		float	スライダーのハンドルの角の丸みの半径。
 
 ///=============================================================================
-/// ImguiSetup::RegisterTextureForImGui の実装
+/// ImGuiSetup::RegisterTextureForImGui の実装
 namespace MagEngine {
-	ImTextureID ImguiSetup::RegisterTextureForImGui(ID3D12Resource *resource) {
+	ImTextureID ImGuiSetup::RegisterTextureForImGui(ID3D12Resource *resource) {
 		if (!resource || !dxCore_) {
 			return (ImTextureID) nullptr;
 		}
@@ -349,7 +349,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						フォントをロード
-	bool ImguiSetup::LoadFont(const std::string &fontName, const std::string &filePath, float size) {
+	bool ImGuiSetup::LoadFont(const std::string &fontName, const std::string &filePath, float size) {
 		std::error_code error;
 		if (!std::filesystem::is_regular_file(filePath, error)) {
 			return false;
@@ -367,7 +367,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						フォント情報をImGuiに反映
-	void ImguiSetup::RebuildFonts() {
+	void ImGuiSetup::RebuildFonts() {
 		if (fontsDirty_) {
 			ImGuiIO &io = ImGui::GetIO();
 			io.Fonts->Build();
@@ -376,7 +376,7 @@ namespace MagEngine {
 	}
 	///=============================================================================
 	/// フォントとスタイルを100%基準から再作成する
-	void ImguiSetup::ApplyDpi(float scale) {
+	void ImGuiSetup::ApplyDpi(float scale) {
 		if (!std::isfinite(scale) || scale < 0.5f || scale > 4 || scale == dpiScale_) return;
 		dxCore_->WaitForGpuIdle();
 		ImGui_ImplDX12_InvalidateDeviceObjects();
@@ -395,7 +395,7 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						ロード済みフォントを取得
-	ImFont *ImguiSetup::GetFont(const std::string &fontName) const {
+	ImFont *ImGuiSetup::GetFont(const std::string &fontName) const {
 		auto it = loadedFonts_.find(fontName);
 		if (it != loadedFonts_.end()) {
 			return it->second;

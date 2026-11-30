@@ -81,30 +81,6 @@ namespace MagEngine {
 		return std::pair{ToViewport(clippedFirst, rect), ToViewport(clippedSecond, rect)};
 	}
 
-	MagMath::Matrix4x4 GetSpatialSpriteWorld(const EditorObjectRecord &record, const EditorDocument &document,
-		const MagMath::Matrix4x4 &cameraWorld) {
-		auto world = SpatialSpriteWorldPose(record, document);
-		if (record.settings.value("mode", 0) == 2) {
-			// 親による位置と各軸の長さを保持し、表示面の向きだけ描画カメラへ合わせる。
-			for (size_t i = 0; i < 3; ++i) {
-				const float size = MagMath::Length({world.m[i][0], world.m[i][1], world.m[i][2]});
-				const auto axis = MagMath::Normalize({cameraWorld.m[i][0], cameraWorld.m[i][1], cameraWorld.m[i][2]});
-				world.m[i][0] = axis.x * size; world.m[i][1] = axis.y * size; world.m[i][2] = axis.z * size;
-			}
-		}
-		return world;
-	}
-
-	ViewportRect GetScreenSpriteRect(const EditorObjectRecord &record, MagMath::Vector2 canvasSize, const ViewportRect &target) {
-		if (canvasSize.x <= 0 || canvasSize.y <= 0) { return {}; }
-		const auto anchor = record.settings.value("anchor", std::array<float, 2>{0.5f, 0.5f});
-		const auto offset = record.settings.value("offset", std::array<float, 2>{});
-		const auto size = record.settings.value("screenSize", std::array<float, 2>{128, 128});
-		const float scaleX = target.width / canvasSize.x, scaleY = target.height / canvasSize.y;
-		return {target.x + anchor[0] * target.width + (offset[0] - size[0] * 0.5f) * scaleX,
-			target.y + anchor[1] * target.height + (offset[1] - size[1] * 0.5f) * scaleY, size[0] * scaleX, size[1] * scaleY};
-	}
-
 	std::optional<EditorRay> ScreenToViewportRay(MagMath::Vector2 point, const ViewportRect &r, const MagMath::Matrix4x4 &viewProjection) {
 		if (r.width <= 0 || r.height <= 0 || point.x < r.x || point.y < r.y || point.x >= r.x + r.width || point.y >= r.y + r.height) { return {}; }
 		using namespace DirectX;
@@ -121,11 +97,11 @@ namespace MagEngine {
 		XMStoreFloat3(&direction, XMVector3Normalize(XMVectorSubtract(farPoint, nearPoint)));
 		return EditorRay{{origin.x, origin.y, origin.z}, {direction.x, direction.y, direction.z}};
 	}
-	std::optional<float> IntersectEditorBounds(const EditorRay &ray, const EditorBounds &bounds, const MagMath::Transform &t) {
+	std::optional<float> IntersectObjectBounds(const EditorRay &ray, const ObjectBounds &bounds, const MagMath::Transform &t) {
 		if (t.scale.x <= 0 || t.scale.y <= 0 || t.scale.z <= 0) { return {}; }
-		return IntersectEditorBounds(ray, bounds, MagMath::MakeAffineMatrix(t.scale, t.rotate, t.translate));
+		return IntersectObjectBounds(ray, bounds, MagMath::MakeAffineMatrix(t.scale, t.rotate, t.translate));
 	}
-	std::optional<float> IntersectEditorBounds(const EditorRay &ray, const EditorBounds &bounds, const MagMath::Matrix4x4 &world) {
+	std::optional<float> IntersectObjectBounds(const EditorRay &ray, const ObjectBounds &bounds, const MagMath::Matrix4x4 &world) {
 		using namespace DirectX;
 		XMVECTOR determinant;
 		const auto inverse = XMMatrixInverse(&determinant, LoadMatrix(world));

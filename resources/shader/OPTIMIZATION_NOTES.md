@@ -46,15 +46,15 @@ int GetLODOctaves(float3 position, int baseOctaves) {
 ---
 
 ##### 1.2 弾痕判定の最適化（アクティブ弾痕数制限）
-**ファイル**: `Cloud.hlsli::CalculateBulletHoleMask()`
+**ファイル**: `Cloud.hlsli::CalculateHoleMask()`
 
 ```hlsl
-// 改善前: gBulletHoleCount（最大32個）の全判定
+// 改善前: gHoleCount（最大32個）の全判定
 // 改善後: アクティブな最新8個のみ判定
 
-int activeBullets = min(gBulletHoleCount, 8);  // 最大8個に制限
+int activeHoles = min(gHoleCount, 8);  // 最大8個に制限
 
-for (int i = 0; i < activeBullets; ++i) {
+for (int i = 0; i < activeHoles; ++i) {
     // 軸方向判定で圏外を即座に除外
     float axialDist = dot(offset, hole.direction);
     if (axialDist < 0.0f || axialDist > hole.coneLength) {

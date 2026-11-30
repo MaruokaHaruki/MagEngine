@@ -47,7 +47,7 @@ namespace MagEngine {
 	struct PostEffectDescriptor {
 		std::string id;          ///< シーン文書に保存する識別子
 		std::string displayName; ///< エディターの表示名
-		std::filesystem::path pixelShader; ///< 作業フォルダー基準（例：resources/shader/Vignetting.hlsl）
+		std::filesystem::path pixelShader; ///< 作業フォルダー基準（例：resources/shader/Vignette.PS.hlsl）
 		std::vector<PostEffectParamDesc> params;
 	};
 

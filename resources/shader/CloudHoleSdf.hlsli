@@ -61,7 +61,7 @@ float SafeRadius(float radius) { return max(radius, 0.0001f); }
 float2 SafeNormalize2(float2 v, float2 fallback) { float l = length(v); return l > 0.0001f ? v / l : fallback; }
 float3 SafeNormalize3(float3 v, float3 fallback) { float l = length(v); return l > 0.0001f ? v / l : fallback; }
 
-float2 TransformHoleLocalPosition(float3 worldPosition, BulletHoleGPU hole, float radius)
+float2 TransformHoleLocalPosition(float3 worldPosition, CloudHoleGPU hole, float radius)
 {
     float3 axis = SafeNormalize3(hole.direction, float3(0.0f, 1.0f, 0.0f));
     float3 up = abs(axis.y) < 0.95f ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);

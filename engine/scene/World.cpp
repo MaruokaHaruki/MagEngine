@@ -20,15 +20,15 @@ namespace MagEngine {
 
     ///=============================================================================
     /// 配置済みオブジェクトへのアクセス
-    World::World(EditorDocument &document, ModelBox modelBox)
+    World::World(SceneDocument &document, ModelBox modelBox)
         : document_(document), token_(nextWorldToken.fetch_add(1, std::memory_order_relaxed)), modelBox_(std::move(modelBox)) {}
 
-    ObjectHandle World::Find(EditorObjectId id) const {
+    ObjectHandle World::Find(SceneObjectId id) const {
         const ObjectHandle handle{id, token_};
         return IsAlive(handle) ? handle : ObjectHandle{};
     }
 
-    ObjectHandle World::RequireObject(EditorObjectId id) const {
+    ObjectHandle World::RequireObject(SceneObjectId id) const {
         const auto handle = Find(id);
         if (!handle) {
             throw std::runtime_error("シーンの必須オブジェクトが見つかりません (ID: " + std::to_string(id) + ")");
@@ -68,15 +68,15 @@ namespace MagEngine {
             return {a.x * b.x, a.y * b.y, a.z * b.z};
         }
 
-        ColliderMode EffectiveMode(const EditorObjectRecord &record) {
+        ColliderMode EffectiveMode(const SceneObjectRecord &record) {
             if (record.physics.collider != ColliderMode::Automatic) { return record.physics.collider; }
             return record.typeId == "object3d" && !record.modelPath.empty() ? ColliderMode::Solid : ColliderMode::None;
         }
 
     }
 
-    std::optional<CollisionBox> World::GetCollisionBox(const EditorObjectRecord &record, const ModelBox &modelBox,
-        const EditorDocument *document) {
+    std::optional<CollisionBox> World::GetCollisionBox(const SceneObjectRecord &record, const ModelBox &modelBox,
+        const SceneDocument *document) {
         const auto mode = EffectiveMode(record);
         if (mode == ColliderMode::None) { return {}; }
         auto center = record.physics.center;
@@ -200,7 +200,7 @@ namespace MagEngine {
     /// 動体の予定を同時に評価する
     std::vector<World::MotionHit> World::SweepMotions(std::span<const Motion> motions) const {
         if (motions.empty()) { return {}; }
-        std::map<EditorObjectId, MagMath::Vector3> planned;
+        std::map<SceneObjectId, MagMath::Vector3> planned;
         for (const auto &motion : motions) {
             if (!IsAlive(motion.object)) { throw std::invalid_argument("Motion object is not alive"); }
             const auto &delta = motion.displacement;
@@ -215,7 +215,7 @@ namespace MagEngine {
         }
         /// @brief 一括判定の開始時の境界と予定変位。移動要求の有無は変位ゼロと区別する。
         struct Body {
-            EditorObjectId id;
+            SceneObjectId id;
             CollisionBox box;
             MagMath::Vector3 displacement;
             bool requested;
@@ -287,7 +287,7 @@ namespace MagEngine {
     void World::UpdateGravity(float dt) {
         if (!std::isfinite(dt) || dt <= 0) { return; }
 
-        const auto falls = [](const EditorObjectRecord &record) {
+        const auto falls = [](const SceneObjectRecord &record) {
             return record.physics.gravity && !record.physics.lockPosition[1];
         };
         if (std::ranges::none_of(document_.objects, falls)) {
@@ -297,7 +297,7 @@ namespace MagEngine {
 
         /// @brief 位置をまとめて反映するまで、重力ステップの判定に使う境界と変位を保持する。
         struct Body {
-            EditorObjectRecord *record;
+            SceneObjectRecord *record;
             std::optional<CollisionBox> box; // ステップ開始時点の境界。位置確定までは全対象がこれを参照する。
             GravityState *state; // gravity_ が保持する状態への非所有参照。固定物はnullptr。
             float distance; // 確定位置までの下向きの変位（ワールド単位）。
@@ -381,12 +381,12 @@ namespace MagEngine {
 
     ///=============================================================================
     /// 更新と構造変更
-    void World::RequestSpawn(EditorObjectRecord record, SpawnSetup setup) {
+    void World::RequestSpawn(SceneObjectRecord record, SpawnSetup setup) {
         ValidateSpawn(record);
         spawns_.push_back({std::move(record), std::move(setup)});
     }
 
-    void World::ValidateSpawn(const EditorObjectRecord &record) const {
+    void World::ValidateSpawn(const SceneObjectRecord &record) const {
         // 発行予定のIDと親参照を実行文書に反映する前に確認する。
         auto candidate = document_;
         if (!AddObject(candidate, record)) { throw std::overflow_error("実行時オブジェクトのIDを発行できません"); }

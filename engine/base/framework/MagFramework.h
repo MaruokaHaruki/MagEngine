@@ -25,7 +25,7 @@
 #include "EngineContext.h"
 #if ENABLE_IMGUI
 #include "EditorUiSystem.h"
-#include "ImguiSetup.h"
+#include "ImGuiSetup.h"
 #endif
 #include "Input.h"
 #include "SrvSetup.h"
@@ -36,7 +36,7 @@
 #include "engine/graphics/text/TextRenderer.h"
 #include "LightManager.h"
 #include "LineManager.h"
-#include "MAudioG.h"
+#include "AudioManager.h"
 #include "ModelManager.h"
 #include "PostEffectManager.h"
 #include "TextureManager.h"
@@ -153,7 +153,7 @@ namespace MagEngine {
 		// ImGui
 		/// NOTE: ReleaseではEditor UIのインスタンスを生成しない。
 #if ENABLE_IMGUI
-		std::unique_ptr<ImguiSetup> imguiSetup_;
+		std::unique_ptr<ImGuiSetup> imguiSetup_;
 		std::unique_ptr<EditorUiSystem> editorUiSystem_;
 		DescriptorHandle editorViewportDescriptor_{}; // 画面効果の出力 RT を指すビューポート用 SRV。毎フレーム指し直す
 		bool uiFrameOpen_ = false;
@@ -195,7 +195,7 @@ namespace MagEngine {
 		// モデルマネージャ
 		std::unique_ptr<ModelManager> modelManager_;
 		// オーディオ
-		std::unique_ptr<MAudioG> audio_;
+		std::unique_ptr<AudioManager> audio_;
 		// デバッグテキストマネージャ
 		std::unique_ptr<DebugTextManager> debugTextManager_;
 		//========================================

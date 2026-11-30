@@ -62,8 +62,7 @@ namespace MagEngine {
 		Count
 	};
 
-	using CloudBulletHoleShape = CloudHoleShape;
-
+	
 	enum class CloudHoleShapeCategory : uint32_t {
 		Basic = 0,
 		Polygon,

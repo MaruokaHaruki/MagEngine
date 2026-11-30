@@ -292,8 +292,8 @@ namespace MagEngine {
 		void CreateOffScreenRootSignature();
 
 		//========================================
-		/// @brief CreateOffScreenPipeLine オフスクリーン用のパイプラインを生成
-		void CreateOffScreenPipeLine();
+		/// @brief CreateOffScreenPipeline オフスクリーン用のパイプラインを生成
+		void CreateOffScreenPipeline();
 
 		/// @brief RenderTexture表示用Fullscreen PSO設定をRecipeとして作成
 		PipelineRecipe CreateRenderTexturePipelineRecipe() const;

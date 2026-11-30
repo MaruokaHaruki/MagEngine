@@ -1,8 +1,8 @@
 /*********************************************************************
- * \file CloudEditorType.cpp
+ * \file CloudObjectType.cpp
  * \brief 配置型「雲」：ボリューム雲を描画へ接続する
  *********************************************************************/
-#include "BuiltinEditorTypes.h"
+#include "engine/scene/types/BuiltinObjectTypes.h"
 #include "engine/base/framework/EngineContext.h"
 #include "Cloud.h"
 #include <algorithm>
@@ -22,11 +22,11 @@ namespace MagEngine {
 		///=============================================================================
 		/// 描画実体
 		/// @brief 配置された雲の描画実体を所有し、文書側の姿勢と設定を毎フレーム反映する。
-		class CloudEditorInstance final : public EditorRenderable {
+		class CloudEditorInstance final : public SceneRenderable {
 		public:
 			explicit CloudEditorInstance(const EngineContext &context) { cloud_.Initialize(context.cloudSetup); }
 
-			void Update(const EditorObjectRecord &record, const EditorDocument &, Camera &camera, const FrameTime &time) override {
+			void Update(const SceneObjectRecord &record, const SceneDocument &, Camera &camera, const FrameTime &time) override {
 				const auto size = record.settings.value("size", kDefaultSize);
 				const auto &scale = record.transform.scale;
 				cloud_.SetPosition(record.transform.translate);
@@ -40,7 +40,7 @@ namespace MagEngine {
 			void RegisterRenderables(RenderWorld &world) override { cloud_.RegisterRenderables(world); }
 
 			// NOTE: 選択用の境界は設定から決まるため、記述子の getBounds で返す。
-			EditorBounds GetBounds() const override { return {}; }
+			ObjectBounds GetBounds() const override { return {}; }
 
 		private:
 			Cloud cloud_;
@@ -49,12 +49,12 @@ namespace MagEngine {
 
 	///=============================================================================
 	/// 記述子
-	EditorTypeDescriptor CreateCloudEditorType(const EngineContext &context) {
-		EditorTypeDescriptor type;
+	ObjectTypeDescriptor CreateCloudObjectType(const EngineContext &context) {
+		ObjectTypeDescriptor type;
 		type.typeId = "cloud";
 		type.displayName = "雲 (Cloud)";
 		type.transformOnlyUpdate = true;
-		type.validate = [](const EditorObjectRecord &record, std::string &error) {
+		type.validate = [](const SceneObjectRecord &record, std::string &error) {
 			try {
 				const auto &s = record.settings;
 				const auto size = s.value("size", kDefaultSize);
@@ -68,16 +68,16 @@ namespace MagEngine {
 			error = record.name + ": 雲の設定が不正です";
 			return false;
 		};
-		type.getBounds = [](const EditorObjectRecord &record) {
+		type.getBounds = [](const SceneObjectRecord &record) {
 			const auto size = record.settings.value("size", kDefaultSize);
 			const MagMath::Vector3 half{size[0] * 0.5f, size[1] * 0.5f, size[2] * 0.5f};
-			return EditorBounds{-half, half};
+			return ObjectBounds{-half, half};
 		};
-		type.create = [&context](const EditorObjectRecord &) {
+		type.create = [&context](const SceneObjectRecord &) {
 			return std::make_unique<CloudEditorInstance>(context);
 		};
 #ifdef _DEBUG
-		type.drawSettings = [](EditorObjectRecord &record, const EditorSettingsContext &) {
+		type.drawSettings = [](SceneObjectRecord &record, const EditorSettingsContext &) {
 			auto &settings = record.settings;
 			auto size = settings.value("size", kDefaultSize);
 			float density = settings.value("density", kDefaultDensity);

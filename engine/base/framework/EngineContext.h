@@ -16,7 +16,7 @@ namespace MagEngine {
 	class LightManager;
 	class TextureManager;
 	class ModelManager;
-	class MAudioG;
+	class AudioManager;
 	class DirectXCore;
 	class SpriteSetup;
 	class Object3dSetup;
@@ -40,7 +40,7 @@ namespace MagEngine {
 		LightManager *lightManager = nullptr;
 		TextureManager *textureManager = nullptr;
 		ModelManager *modelManager = nullptr;
-		MAudioG *audio = nullptr;
+		AudioManager *audio = nullptr;
 		DirectXCore *graphics = nullptr;
 		SpriteSetup *spriteSetup = nullptr;
 		Object3dSetup *object3dSetup = nullptr;

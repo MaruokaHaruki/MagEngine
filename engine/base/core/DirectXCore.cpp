@@ -158,7 +158,7 @@ namespace MagEngine {
 		ExecuteCommandList();
 		//=======================================
 		// オフスクリーンの初期化
-		CreateOffScreenPipeLine();
+		CreateOffScreenPipeline();
 	}
 
 	///=============================================================================
@@ -322,7 +322,7 @@ namespace MagEngine {
 		// 機能レベルとログ出力用の文字列
 		D3D_FEATURE_LEVEL featureLevels[] = {
 			D3D_FEATURE_LEVEL_12_2, D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_0 };
-		const char *feartureLevelStrings[] = { "12.2", "12.1", "12.0" };
+		const char *featureLevelStrings[] = { "12.2", "12.1", "12.0" };
 		// 高い順に生成できるか試してみる
 		for(size_t i = 0; i < _countof(featureLevels); ++i) {
 			// 採用したアダプタでデバイスを作成
@@ -330,7 +330,7 @@ namespace MagEngine {
 			// 指定した機能レベルでデバイスが生成できたかを確認
 			if(SUCCEEDED(hr_)) {
 				// 生成できたのでログ出力を行ってループを抜ける
-				Logger::Log(std::format("FeatureLevel : {}", feartureLevelStrings[i]), Logger::LogLevel::Info);
+				Logger::Log(std::format("FeatureLevel : {}", featureLevelStrings[i]), Logger::LogLevel::Info);
 				break;
 			}
 		}
@@ -1132,7 +1132,7 @@ if (FAILED(hr)) { throw std::runtime_error("CreateTextureResource failed: " + st
 		return recipe;
 	}
 
-	void DirectXCore::CreateOffScreenPipeLine() {
+	void DirectXCore::CreateOffScreenPipeline() {
 		CreateOffScreenRootSignature();
 		// NOTE: RenderTextureやBarrier管理は既存経路に残し、PSO生成の定型処理だけBuilderへ委譲する。
 		PipelineBuilder builder(*device_.Get(), *this);

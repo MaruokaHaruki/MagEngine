@@ -124,7 +124,7 @@ namespace MagEngine {
 		PostEffectDescriptor vignette;
 		vignette.id = "vignette";
 		vignette.displayName = "ビネット";
-		vignette.pixelShader = "resources/shader/Vignetting.hlsl";
+		vignette.pixelShader = "resources/shader/Vignette.PS.hlsl";
 		// 既定値は移行前のシェーダーに埋め込まれていた値。
 		vignette.params.push_back({"strength", "強さ", PostEffectParamKind::Float, {0.8f, 0.0f, 0.0f, 0.0f}, 0.0f, 1.0f});
 		vignette.params.push_back({"power", "減衰の急さ", PostEffectParamKind::Float, {2.0f, 0.0f, 0.0f, 0.0f}, 0.1f, 8.0f});

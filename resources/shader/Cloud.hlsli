@@ -79,16 +79,16 @@ cbuffer CloudParamsCB : register(b1)
     //========================================
     // デバッグ用パラメータ
     float gDebugFlag;             // デバッグモードフラグ（0.0=通常、1.0=デバッグ表示）
-    int gBulletHoleCount;         // 有効な弾痕の数
-    float gBulletHoleFadeStart;   // 弾痕フェード開始距離
-    float gBulletHoleFadeEnd;     // 弾痕フェード終了距離
+    int gHoleCount;         // 有効な弾痕の数
+    float gHoleFadeStart;   // 弾痕フェード開始距離
+    float gHoleFadeEnd;     // 弾痕フェード終了距離
 };
 
 ///=============================================================================
 ///                      弾痕データ構造体
 /// @brief GPU側で使用する弾痕情報
 /// @note Counter-Strike風の動的スモークで、弾が通過した軌跡をSDFで表現
-struct BulletHoleGPU {
+struct CloudHoleGPU {
     float3 origin;       // 弾の開始位置
     float startRadius;   // 弾痕の開始半径（入口）
     float3 direction;    // 弾の正規化方向ベクトル
@@ -106,12 +106,12 @@ struct BulletHoleGPU {
 };
 
 // 弾痕配列定数バッファ（b2）
-cbuffer BulletHoleBufferCB : register(b2)
+cbuffer CloudHoleBufferCB : register(b2)
 {
-    BulletHoleGPU gBulletHoles[8];  // CPU側の固定バッファ数と一致させる
+    CloudHoleGPU gHoles[8];  // CPU側の固定バッファ数と一致させる
 };
 
-#include "CloudBulletHole.hlsli"
+#include "CloudHole.hlsli"
 
 ///=============================================================================
 ///                      ライト構造体（Object3dと同じ）
@@ -414,8 +414,8 @@ float SampleCloudDensity(float3 position) {
     float baseDensity = density * finalMask * gDensity;
     
     //NOTE : 条件分岐統合 - 弾痕がある＆密度がある場合のみマスク計算
-    float bulletMask = (gBulletHoleCount > 0 && baseDensity > 0.001f) ? CalculateBulletHoleMask(position) : 1.0f;
-    return baseDensity * bulletMask;
+    float cloudHoleMask = (gHoleCount > 0 && baseDensity > 0.001f) ? CalculateHoleMask(position) : 1.0f;
+    return baseDensity * cloudHoleMask;
 }
 
 ///=============================================================================

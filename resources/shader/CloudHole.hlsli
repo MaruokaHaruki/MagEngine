@@ -1,5 +1,5 @@
 /*********************************************************************
- * \file   CloudBulletHole.hlsli
+ * \file   CloudHole.hlsli
  * \brief  Cloud弾痕マスク合成
  *
  * \note   SDF形状本体はCloudHoleSdf.hlsliへ分離し、ここでは既存密度マスクへの合成だけを扱う。
@@ -8,20 +8,20 @@
 
 #include "CloudHoleSdf.hlsli"
 
-float CalculateBulletHoleMask(float3 position)
+float CalculateHoleMask(float3 position)
 {
     float mask = 1.0f;
-    if(gBulletHoleCount <= 0) {
+    if(gHoleCount <= 0) {
         return mask;
     }
 
-    int activeBullets = min(gBulletHoleCount, 8);
-    for(int i = 0; i < activeBullets; ++i) {
+    int activeHoles = min(gHoleCount, 8);
+    for(int i = 0; i < activeHoles; ++i) {
         if(mask < 0.01f) {
             break;
         }
 
-        BulletHoleGPU hole = gBulletHoles[i];
+        CloudHoleGPU hole = gHoles[i];
         if(hole.lifeTime < 0.01f) {
             continue;
         }
@@ -35,7 +35,7 @@ float CalculateBulletHoleMask(float3 position)
 
         float t = axialDist / SafeRadius(hole.coneLength);
         float currentRadius = lerp(hole.startRadius, hole.endRadius, saturate(t));
-        float roughRadius = max(hole.startRadius, hole.endRadius) * max(SafeAspectRatio(hole.aspectRatio), 1.0f) + gBulletHoleFadeEnd;
+        float roughRadius = max(hole.startRadius, hole.endRadius) * max(SafeAspectRatio(hole.aspectRatio), 1.0f) + gHoleFadeEnd;
         float3 perpendicular = offset - axialDist * direction;
         if(length(perpendicular) > roughRadius * 1.75f) {
             continue;
@@ -45,7 +45,7 @@ float CalculateBulletHoleMask(float3 position)
         float2 localPosition = TransformHoleLocalPosition(position, hole, currentRadius);
         float sdfDist = EvaluateCloudHoleSdf(localPosition, hole.shape, hole.shapeParams0, hole.shapeParams1, hole.flags, hole.polygonPointCount) * currentRadius;
 
-        float shapeMask = smoothstep(gBulletHoleFadeStart, gBulletHoleFadeEnd, sdfDist);
+        float shapeMask = smoothstep(gHoleFadeStart, gHoleFadeEnd, sdfDist);
         float entryFade = smoothstep(0.0f, hole.coneLength * 0.2f, axialDist);
         float exitFade = smoothstep(hole.coneLength, hole.coneLength * 0.8f, axialDist);
         float axialMask = entryFade * exitFade;
