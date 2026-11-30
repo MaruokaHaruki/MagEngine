@@ -24,7 +24,6 @@
     <Filter Include="engine\graphics\text"><UniqueIdentifier>{0C0C6F17-4583-50DD-33FC-AEFFFDF51696}</UniqueIdentifier></Filter>
     <Filter Include="engine\graphics\trail"><UniqueIdentifier>{C2BF2933-AF77-29FE-70F2-80A885769192}</UniqueIdentifier></Filter>
     <Filter Include="engine\input"><UniqueIdentifier>{136DBE9B-FEE3-8E8F-8035-96A9E620CCEB}</UniqueIdentifier></Filter>
-    <Filter Include="engine\integration"><UniqueIdentifier>{E016C42B-C8BE-2597-1C4F-12B2DBB5C3D6}</UniqueIdentifier></Filter>
     <Filter Include="engine\light"><UniqueIdentifier>{0FC47B76-116B-0F3A-B641-6CB75A0026C6}</UniqueIdentifier></Filter>
     <Filter Include="engine\math"><UniqueIdentifier>{2B780DAE-6AF6-2D8F-455F-3576B53A8758}</UniqueIdentifier></Filter>
     <Filter Include="engine\math\operations"><UniqueIdentifier>{B08C5F20-D3ED-3FCA-6E9F-ECE3834196A2}</UniqueIdentifier></Filter>
@@ -150,8 +149,8 @@
     <ClInclude Include="engine\graphics\trail\TrailEmitter.h"><Filter>engine\graphics\trail</Filter></ClInclude>
     <ClCompile Include="engine\input\Input.cpp"><Filter>engine\input</Filter></ClCompile>
     <ClInclude Include="engine\input\Input.h"><Filter>engine\input</Filter></ClInclude>
-    <ClCompile Include="engine\integration\MagVoiceBridge.cpp"><Filter>engine\integration</Filter></ClCompile>
-    <ClInclude Include="engine\integration\MagVoiceBridge.h"><Filter>engine\integration</Filter></ClInclude>
+    <ClCompile Include="engine\input\MicrophoneInput.cpp"><Filter>engine\input</Filter></ClCompile>
+    <ClInclude Include="engine\input\MicrophoneInput.h"><Filter>engine\input</Filter></ClInclude>
     <ClCompile Include="engine\light\LightManager.cpp"><Filter>engine\light</Filter></ClCompile>
     <ClInclude Include="engine\light\LightManager.h"><Filter>engine\light</Filter></ClInclude>
     <ClInclude Include="engine\math\MagMath.h"><Filter>engine\math</Filter></ClInclude>
