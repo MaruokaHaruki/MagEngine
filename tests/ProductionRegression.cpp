@@ -15,6 +15,8 @@
 #include "engine/editor/PlaySession.h"
 #include "engine/render/postEffect/PostEffectManager.h"
 #include "engine/scene/types/BuiltinObjectTypes.h"
+#include "engine/render/pass/RenderWorld.h"
+#include "engine/graphics/text/TextRenderer.h"
 #include "engine/graphics/object3d/Object3d.h"
 #include "engine/render/resource/model/ModelManager.h"
 #include "application/scene/GameScene.h"
@@ -170,6 +172,26 @@ namespace {
 			sceneHost_.Initialize(engineContext_, options);
 			initializedSceneHost_ = true;
 			ApplySpriteScene("RegressionMissing.bmp");
+			VerifyTextColors();
+		}
+
+		///=============================================================================
+		/// 同じフレームの色違いの文字列が、描画範囲ごとの別領域に色を持つ（1 領域の上書きで最後の色にならない）
+		void VerifyTextColors() {
+			MagEngine::TextRenderer text;
+			text.Initialize(*spriteSetup_, "font_atlas.png", "resources/config/ui/font_atlas.json");
+			text.BeginFrame();
+			const MagMath::Vector4 red{1, 0, 0, 1};
+			const MagMath::Vector4 blue{0, 0, 1, 1};
+			text.AddText({"A", {10, 10}, red, 1.0f, 0.0f, 0.0f});
+			text.AddText({"A", {10, 60}, blue, 1.0f, 0.0f, 1.0f});
+			MagEngine::RenderWorld world;
+			text.RegisterRenderables(world);
+			const auto first = text.GetWrittenRangeColorForTesting(0);
+			const auto second = text.GetWrittenRangeColorForTesting(1);
+			const auto same = [](const MagMath::Vector4 &a, const MagMath::Vector4 &b) { return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w; };
+			Require(first && second && same(*first, red) && same(*second, blue), "Text ranges did not keep their own colors");
+			text.Finalize();
 		}
 
 		///=============================================================================

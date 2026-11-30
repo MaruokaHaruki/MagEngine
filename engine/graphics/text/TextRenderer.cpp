@@ -42,11 +42,7 @@ namespace MagEngine {
 		if (metadata.width == 0 || metadata.height == 0) { throw std::runtime_error("TextRenderer: atlas texture has invalid size"); }
 
 		auto *dxCore = spriteSetup_->GetDXManager();
-		materialBuffer_ = dxCore->CreateBufferResource(sizeof(MagMath::Material));
-		materialBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&materialData_));
-		materialData_->color = {1, 1, 1, 1};
-		materialData_->enableLighting = 0;
-		materialData_->uvTransform = MagMath::Identity4x4();
+		EnsureMaterialCapacity(32);
 		// 定数バッファは 256 バイト境界。
 		const size_t transformSize = (sizeof(MagMath::TransformationMatrix) + 255) & ~size_t(255);
 		transformationBuffer_ = dxCore->CreateBufferResource(transformSize);
@@ -67,7 +63,8 @@ namespace MagEngine {
 		replacementGlyph_ = nullptr;
 		mappedVertices_ = nullptr;
 		mappedIndices_ = nullptr;
-		materialData_ = nullptr;
+		mappedMaterials_ = nullptr;
+		materialCapacity_ = 0;
 		transformationData_ = nullptr;
 		vertexBuffer_.Reset();
 		indexBuffer_.Reset();
@@ -277,6 +274,15 @@ namespace MagEngine {
 		}
 		EnsureGpuCapacity(glyphCount_);
 		if (!glyphCount_) { return; }
+		// 描画範囲ごとに別の領域へ色を書く。1 つの領域を上書きすると、GPU の実行時には全範囲が最後の色になる。
+		EnsureMaterialCapacity(static_cast<uint32_t>(drawRanges_.size()));
+		for (size_t index = 0; index < drawRanges_.size(); ++index) {
+			MagMath::Material material{};
+			material.color = drawRanges_[index].color;
+			material.enableLighting = 0;
+			material.uvTransform = MagMath::Identity4x4();
+			std::memcpy(mappedMaterials_ + index * kMaterialStride, &material, sizeof(material));
+		}
 		std::memcpy(mappedVertices_, vertices_.data(), vertices_.size() * sizeof(MagMath::VertexData));
 		std::memcpy(mappedIndices_, indices_.data(), indices_.size() * sizeof(uint32_t));
 		const auto &winApp = spriteSetup_->GetDXManager()->GetWinApp();
@@ -322,6 +328,21 @@ namespace MagEngine {
 		indexBufferView_ = {indexBuffer_->GetGPUVirtualAddress(), glyphCapacity_ * 6u * static_cast<UINT>(sizeof(uint32_t)), DXGI_FORMAT_R32_UINT};
 	}
 
+	void TextRenderer::EnsureMaterialCapacity(uint32_t requiredRanges) {
+		if (requiredRanges <= materialCapacity_) { return; }
+		// NOTE: 古い領域は即時解放する。前フレームの GPU 参照は EndFrame の同フレーム Fence 待機で終わっている。
+		materialCapacity_ = (std::max)(requiredRanges, materialCapacity_ ? materialCapacity_ * 2u : 32u);
+		materialBuffer_ = spriteSetup_->GetDXManager()->CreateBufferResource(kMaterialStride * materialCapacity_);
+		materialBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&mappedMaterials_));
+	}
+
+	std::optional<MagMath::Vector4> TextRenderer::GetWrittenRangeColorForTesting(uint32_t index) const {
+		if (!mappedMaterials_ || index >= drawRanges_.size()) { return std::nullopt; }
+		MagMath::Material material{};
+		std::memcpy(&material, mappedMaterials_ + index * kMaterialStride, sizeof(material));
+		return material.color;
+	}
+
 	const GlyphMetrics *TextRenderer::FindGlyph(uint32_t codePoint) const {
 		const auto it = glyphs_.find(codePoint);
 		return it == glyphs_.end() ? nullptr : &it->second;
@@ -338,9 +359,10 @@ namespace MagEngine {
 		commandList->SetGraphicsRootConstantBufferView(SpriteRootParameterBinding::kTransformation, transformationBuffer_->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootDescriptorTable(SpriteRootParameterBinding::kTexture, spriteSetup_->GetTextureManager().GetSrvHandleGPU(texturePath_));
 		commandList->SetGraphicsRootConstantBufferView(SpriteRootParameterBinding::kDirectionalLight, spriteSetup_->GetDirectionalLightGPUVirtualAddress());
-		for (const auto &range : drawRanges_) {
-			materialData_->color = range.color;
-			commandList->SetGraphicsRootConstantBufferView(SpriteRootParameterBinding::kMaterial, materialBuffer_->GetGPUVirtualAddress());
+		const auto materialBase = materialBuffer_->GetGPUVirtualAddress();
+		for (size_t index = 0; index < drawRanges_.size(); ++index) {
+			const auto &range = drawRanges_[index];
+			commandList->SetGraphicsRootConstantBufferView(SpriteRootParameterBinding::kMaterial, materialBase + index * kMaterialStride);
 			commandList->DrawIndexedInstanced(range.indexCount, 1, range.indexOffset, 0, 0);
 			++drawCallCount_;
 		}
