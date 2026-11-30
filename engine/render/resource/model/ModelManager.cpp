@@ -11,13 +11,6 @@
  ///=============================================================================
  ///                        namespace MagEngine
 namespace MagEngine {
-///=============================================================================
-///						インスタンス設定
-	ModelManager *ModelManager::GetInstance() {
-		static ModelManager instance;
-		return &instance;
-	}
-
 	///=============================================================================
 	///						初期化
 	void ModelManager::Initialize(DirectXCore *dxCore, TextureManager &textureManager) {

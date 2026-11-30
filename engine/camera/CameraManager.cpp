@@ -31,7 +31,8 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						初期化
-	void CameraManager::Initialize() {
+	void CameraManager::Initialize(Input *input) {
+		input_ = input;
 		if(!cameras_.empty()) {
 			return;
 		}
@@ -133,7 +134,8 @@ namespace MagEngine {
 		auto *camera = GetCamera("DebugCamera");
 		if (!camera) { return; }
 
-		auto *input = Input::GetInstance();
+		auto *input = input_;
+		if (!input) { return; }
 		auto pose = camera->GetTransform();
 		const auto mouse = input->GetMouseMove();
 		const float wheel = input->GetMouseWheel() / 16.0f;

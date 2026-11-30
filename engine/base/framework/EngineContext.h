@@ -4,7 +4,7 @@
  *
  * \author Harukichimaru
  * \date   June 2026
- * \note   NOTE: SceneからSingletonへの直接依存を段階的に減らすための移行用コンテキスト
+ * \note   NOTE: エンジンのサービスはすべて Framework が所有し、この Context で非所有参照として渡す（GetInstance は持たない）
  *********************************************************************/
 #pragma once
 
@@ -58,7 +58,7 @@ namespace MagEngine {
 		/// \brief 必須サービスが設定済みか検証する
 		void Validate() const {
 			// 処理内容：SceneとScene所有ゲームロジックが必ず使う依存を検証する
-			// 理由：旧Singletonフォールバックを残さず、初期化順の誤りをDebug時に明確化するため
+			// 理由：初期化順の誤りを Debug 時に明確化するため
 			assert(input);
 			assert(cameraManager);
 			assert(lightManager);

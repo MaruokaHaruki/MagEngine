@@ -353,7 +353,7 @@ namespace MagEngine {
 		runtimeWorld_.reset();
 		runtimeStep_.Reset();
 		runtimeWasPaused_ = false;
-		Input::GetInstance()->EndSimulationTick();
+		context_->input->EndSimulationTick();
 		session_.Stop();
 		hasApplied_ = false;
 		if (options_.editor && panels_) {
@@ -398,10 +398,10 @@ namespace MagEngine {
 		if (runtimeWorld_ && session_.IsPaused()) {
 			runtimeStep_.Reset();
 			runtimeWasPaused_ = true;
-			Input::GetInstance()->EndSimulationTick();
+			context_->input->EndSimulationTick();
 		} else if (runtimeWorld_ && !std::exchange(runtimeWasPaused_, false)) {
 			try {
-				auto &input = *Input::GetInstance();
+				auto &input = *context_->input;
 				input.CaptureSimulationInput();
 				const auto tickTime = FrameTime::Create(static_cast<float>(FixedStep::kSeconds));
 				const int ticks = runtimeStep_.Advance(frameTime.unscaledDeltaTime);

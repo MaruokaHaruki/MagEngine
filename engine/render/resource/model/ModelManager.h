@@ -23,8 +23,8 @@ namespace MagEngine {
 	/// @brief モデルを資産パスで管理し、利用側に非所有参照を提供する。
 	class ModelManager {
 		///--------------------------------------------------------------
-		///						 シングルトン化
-	private:
+		///						 生成と破棄（所有者は MagFramework）
+	public:
 		// コンストラクタ
 		ModelManager() = default;
 		// デストラクタ
@@ -73,14 +73,6 @@ namespace MagEngine {
 		ModelSetup *GetModelSetup() const {
 			return modelSetup_.get();
 		}
-
-	public:
-		/**----------------------------------------------------------------------------
-		 * \brief  GetInstance インスタンス取得
-		 * \return ModelManager* インスタンス
-		 * \note
-		 */
-		static ModelManager *GetInstance();
 
 		///--------------------------------------------------------------
 		///							メンバ変数

@@ -16,6 +16,7 @@ namespace MagEngine {
 ///=============================================================================
 ///						クラス
 	class LightManager;
+	class ModelManager;
 	/// @brief 3Dモデルで共有するルートシグネチャと描画パイプラインを管理する。
 	class Object3dSetup {
 		///--------------------------------------------------------------
@@ -82,6 +83,17 @@ namespace MagEngine {
 			return lightManager_;
 		}
 
+		/// @brief Object3d::SetModel がモデルを探す先を設定する
+		/// @param modelManager 非所有。Framework 所有で、この Setup より長く生きる
+		void SetModelManager(ModelManager *modelManager) {
+			modelManager_ = modelManager;
+		}
+
+		/// @brief モデルの検索先。未設定なら nullptr
+		ModelManager *GetModelManager() const {
+			return modelManager_;
+		}
+
 		///--------------------------------------------------------------
 		///							メンバ変数
 	private:
@@ -94,6 +106,7 @@ namespace MagEngine {
 		// LightManagerポインタ
 		/// COMMENT: ライティング情報を複数オブジェクトで共有（バッチ処理最適化）
 		LightManager *lightManager_ = nullptr;
+		ModelManager *modelManager_ = nullptr; // 非所有。Framework 所有
 
 		//========================================
 		// RootSignature

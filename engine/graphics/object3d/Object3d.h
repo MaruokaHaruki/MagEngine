@@ -87,9 +87,7 @@ namespace MagEngine {
          * \brief  SetModel モデルの設定
          * \param  filePath ファイルパス
          */
-        void SetModel(const std::string &filePath) {
-            model_ = ModelManager::GetInstance()->FindModel(filePath);
-        }
+        void SetModel(const std::string &filePath);
 
         MagMath::Transform* GetTransform() {
             return &transform_;

@@ -190,6 +190,14 @@ namespace MagEngine {
 		std::unique_ptr<LineManager> lineManager_;
 		// テクスチャマネージャ
 		std::unique_ptr<TextureManager> textureManager_;
+		// 入力。WinApp のホイール通知が参照するため、Finalize でウィンドウの後に破棄する
+		std::unique_ptr<Input> input_;
+		// モデルマネージャ
+		std::unique_ptr<ModelManager> modelManager_;
+		// オーディオ
+		std::unique_ptr<MAudioG> audio_;
+		// デバッグテキストマネージャ
+		std::unique_ptr<DebugTextManager> debugTextManager_;
 		//========================================
 		// マネージャ
 		// ポストエフェクトマネージャ

@@ -55,8 +55,9 @@ namespace MagEngine {
 			PostQuitMessage(0);
 			return 0;
 		case WM_MOUSEWHEEL:
-			short delta = GET_WHEEL_DELTA_WPARAM(wparam);
-			Input::GetInstance()->OnMouseWheel(delta);
+			if (auto *app = reinterpret_cast<WinApp *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA)); app && app->mouseWheelHandler_) {
+				app->mouseWheelHandler_(GET_WHEEL_DELTA_WPARAM(wparam));
+			}
 			return 0;
 		}
 		//========================================

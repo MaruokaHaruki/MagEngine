@@ -15,6 +15,7 @@
  ///=============================================================================
  ///                        namespace MagEngine
 namespace MagEngine {
+	class Input;
 	class LineManager;
 ///=============================================================================
 ///						カメラマネージャークラス
@@ -33,8 +34,9 @@ namespace MagEngine {
 		void Finalize();
 		/**----------------------------------------------------------------------------
 		 * \brief  Initialize 初期化
+		 * \param  input デバッグカメラの操作に使う入力。非所有で Finalize まで有効。nullptr ならデバッグカメラは動かない
 		 */
-		void Initialize();
+		void Initialize(Input *input);
 		/**----------------------------------------------------------------------------
 		 * \brief  AddCamera カメラの追加
 		 * \param  name カメラ名
@@ -92,6 +94,7 @@ namespace MagEngine {
 		//========================================
 		// カメラのコンテナ
 		std::map<std::string, std::unique_ptr<Camera>> cameras_;
+		Input *input_ = nullptr; // 非所有。Initialize で受け取り Finalize まで有効
 		//========================================
 		// 現在のカメラ名
 		std::string currentCameraName_;

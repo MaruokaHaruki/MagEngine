@@ -22,11 +22,11 @@ namespace MagEngine {
 		///=============================================================================
 		///						メンバ関数
 	public:
-		/**----------------------------------------------------------------------------
-		* \brief  GetInstance インスタンスの取得
-		* \return
-		*/
-		static Input *GetInstance();
+		// 所有者は MagFramework。WinApp のホイール通知より長く生きる
+		Input() = default;
+		~Input();
+		Input(const Input &) = delete;
+		Input &operator=(const Input &) = delete;
 
 		/**----------------------------------------------------------------------------
 		* \brief  Initialize 初期化
@@ -225,13 +225,6 @@ namespace MagEngine {
 		* \brief  ImGuiDraw ImGuiの描画
 		*/
 		void ImGuiDraw();
-
-	private:
-		// シングルトンパターンのため、コンストラクタとデストラクタを非公開にする
-		Input() = default;
-		~Input();
-		Input(const Input &) = delete;
-		Input &operator=(const Input &) = delete;
 
 		///=============================================================================
 		///						メンバ変数

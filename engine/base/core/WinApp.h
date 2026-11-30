@@ -46,6 +46,8 @@ namespace MagEngine {
 		void CloseWindow();
 		/// @brief falseを返す間は閉じる操作を保留。所有者は解除まで存続すること
 		void SetCloseRequestHandler(std::function<bool()> handler) { closeRequestHandler_ = std::move(handler); }
+		/// @brief マウスホイールの回転量（WHEEL_DELTA 単位）を受け取る処理を設定する。未設定なら捨てる
+		void SetMouseWheelHandler(std::function<void(short)> handler) { mouseWheelHandler_ = std::move(handler); }
 
 		///--------------------------------------------------------------
 		///                        Getter
@@ -120,5 +122,6 @@ namespace MagEngine {
 		WindowSurfaceState surfaceState_;
 		float dpiScale_ = 1;
 		std::function<bool()> closeRequestHandler_;
+		std::function<void(short)> mouseWheelHandler_;
 	};
 }

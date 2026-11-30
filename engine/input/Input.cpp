@@ -47,11 +47,6 @@ namespace MagEngine {
 		simulationButtons_ = 0;
 	}
 
-	Input *Input::GetInstance() {
-		static Input instance;
-		return &instance;
-	}
-
 	///=============================================================================
 	///						デストラクタ
 	Input::~Input() {

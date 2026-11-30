@@ -198,31 +198,33 @@ namespace MagEngine {
 #endif
 
 		///--------------------------------------------------------------
+		///						 入力クラス
+		input_ = std::make_unique<Input>();
+		input_->Initialize(win_->GetWindowClass().hInstance, win_->GetWindowHandle());
+		win_->SetMouseWheelHandler([input = input_.get()](short delta) { input->OnMouseWheel(delta); });
+
+		///--------------------------------------------------------------
 		/// 					 カメラの初期化
 		cameraManager_ = std::make_unique<CameraManager>();
-		cameraManager_->Initialize();
+		cameraManager_->Initialize(input_.get());
 
 		///--------------------------------------------------------------
 		///                        デバックテキストマネージャ
-		DebugTextManager::GetInstance()->Initialize(win_.get());
+		debugTextManager_ = std::make_unique<DebugTextManager>();
+		debugTextManager_->Initialize(win_.get());
 		// デバッグテキストマネージャの初期化（カメラ初期化後に設定）
-		DebugTextManager::GetInstance()->SetCamera(cameraManager_->GetCurrentCamera());
+		debugTextManager_->SetCamera(cameraManager_->GetCurrentCamera());
 		// デバッグテキストの表示を有効にする
-		DebugTextManager::GetInstance()->SetDebugTextEnabled(true);
+		debugTextManager_->SetDebugTextEnabled(true);
 
 		// 初期の永続的なデバッグテキストを設定
-		DebugTextManager::GetInstance()->AddAxisLabels(); // 座標軸ラベル
+		debugTextManager_->AddAxisLabels(); // 座標軸ラベル
 
 		///--------------------------------------------------------------
 		///						 SrvSetupクラス
 		srvSetup_ = std::make_unique<SrvSetup>();
 		// SrvSetupの初期化
 		srvSetup_->Initialize(dxCore_.get());
-
-		///--------------------------------------------------------------
-		///						 入力クラス
-		// 入力の初期化
-		Input::GetInstance()->Initialize(win_->GetWindowClass().hInstance, win_->GetWindowHandle());
 
 		///--------------------------------------------------------------
 		// 						 テクスチャマネージャ
@@ -248,7 +250,8 @@ namespace MagEngine {
 		///						 Object3D共通部
 		//========================================
 		// モデルマネージャの初期化
-		ModelManager::GetInstance()->Initialize(dxCore_.get(), *textureManager_);
+		modelManager_ = std::make_unique<ModelManager>();
+		modelManager_->Initialize(dxCore_.get(), *textureManager_);
 		//========================================
 		// 3Dオブジェクト共通部
 		object3dSetup_ = std::make_unique<Object3dSetup>();
@@ -258,6 +261,8 @@ namespace MagEngine {
 		object3dSetup_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
 		// Object3Dのライトマネージャ設定
 		object3dSetup_->SetLightManager(lightManager_.get());
+		// Object3d::SetModel がモデルを探す先。Framework 所有で Object3dSetup より長く生きる
+		object3dSetup_->SetModelManager(modelManager_.get());
 
 		///--------------------------------------------------------------
 		///						 Skybox共通部
@@ -310,7 +315,8 @@ namespace MagEngine {
 
 		///--------------------------------------------------------------
 		///						 オーディオの初期化
-		MAudioG::GetInstance()->Initialize("resources/sound/");
+		audio_ = std::make_unique<MAudioG>();
+		audio_->Initialize("resources/sound/");
 
 		///--------------------------------------------------------------
 		///						 EngineContextの構築
@@ -346,14 +352,14 @@ namespace MagEngine {
 	///=============================================================================
 	///						EngineContextの構築
 	void MagFramework::InitializeEngineContext() {
-		// 処理内容：既存SingletonとFramework所有オブジェクトをContextへ集約する
-		// 理由：所有権を変更せず、Scene側のSingleton直接参照を段階的に減らすため
-		engineContext_.input = Input::GetInstance();
+		// 処理内容：Framework 所有のサービスを Context へ集約する
+		// 理由：Scene・Host・Component が同じ経路でサービスを受け取り、差し替えられるようにするため
+		engineContext_.input = input_.get();
 		engineContext_.cameraManager = cameraManager_.get();
 		engineContext_.lightManager = lightManager_.get();
 		engineContext_.textureManager = textureManager_.get();
-		engineContext_.modelManager = ModelManager::GetInstance();
-		engineContext_.audio = MAudioG::GetInstance();
+		engineContext_.modelManager = modelManager_.get();
+		engineContext_.audio = audio_.get();
 		engineContext_.graphics = dxCore_.get();
 		engineContext_.spriteSetup = spriteSetup_.get();
 		engineContext_.object3dSetup = object3dSetup_.get();
@@ -362,7 +368,7 @@ namespace MagEngine {
 		engineContext_.cloudSetup = cloudSetup_.get();
 		engineContext_.trailEffectSetup = trailEffectSetup_.get();
 		engineContext_.trailEffectManager = trailEffectManager_.get();
-		engineContext_.debugTextManager = DebugTextManager::GetInstance();
+		engineContext_.debugTextManager = debugTextManager_.get();
 		engineContext_.lineManager = lineManager_.get();
 		engineContext_.textRenderer = textRenderer_.get();
 		engineContext_.postEffects = postEffectManager_.get();
@@ -376,13 +382,13 @@ namespace MagEngine {
 	///						更新
 	void MagFramework::Update() {
 #if ENABLE_IMGUI
-        Input::GetInstance()->Update();
-        Input::GetInstance()->SetUiInputReadEnabled(true);
-        try { ImGuiPreDraw(); } catch (...) { Input::GetInstance()->SetUiInputReadEnabled(false); throw; }
-        Input::GetInstance()->SetUiInputReadEnabled(false);
+        input_->Update();
+        input_->SetUiInputReadEnabled(true);
+        try { ImGuiPreDraw(); } catch (...) { input_->SetUiInputReadEnabled(false); throw; }
+        input_->SetUiInputReadEnabled(false);
         auto viewportState = editorUiSystem_->GetViewport().GetInputState();
         viewportState.allowInput = viewportState.allowInput && GetForegroundWindow() == win_->GetWindowHandle();
-        Input::GetInstance()->SetApplicationViewport(viewportState);
+        input_->SetApplicationViewport(viewportState);
 #endif
 		const auto currentFrameTime = std::chrono::steady_clock::now();
 		float rawDeltaTime = 1.0f / 60.0f;
@@ -390,7 +396,7 @@ namespace MagEngine {
 			rawDeltaTime = std::chrono::duration<float>(currentFrameTime - previousFrameTime_).count();
 		}
 #if !ENABLE_IMGUI
-		Input::GetInstance()->Update();
+		input_->Update();
 #endif
 		previousFrameTime_ = currentFrameTime;
 		hasPreviousFrameTime_ = true;
@@ -398,10 +404,10 @@ namespace MagEngine {
 		//========================================
 		// デバックカメラの呼び出し1,2
 #ifdef _DEBUG
-		if (Input::GetInstance()->PushKey(DIK_1)) {
+		if (input_->PushKey(DIK_1)) {
 			cameraManager_->SetCurrentCamera("DebugCamera");
 		}
-		if (Input::GetInstance()->PushKey(DIK_2)) {
+		if (input_->PushKey(DIK_2)) {
 			cameraManager_->SetCurrentCamera("DefaultCamera");
 		}
 #endif
@@ -410,7 +416,7 @@ namespace MagEngine {
 		// カメラの更新
 		cameraManager_->UpdateAll(*lineManager_, frameTime.unscaledDeltaTime);
 		const auto bindRenderCamera = [this](Camera *camera) {
-			DebugTextManager::GetInstance()->SetCamera(camera);
+			debugTextManager_->SetCamera(camera);
 			lineManager_->SetDefaultCamera(camera);
 			object3dSetup_->SetDefaultCamera(camera);
 			particleSetup_->SetDefaultCamera(camera);
@@ -422,7 +428,7 @@ namespace MagEngine {
 
 		//========================================
 		// デバックテキストの更新（カメラ更新後に実行）
-		DebugTextManager::GetInstance()->Update();
+		debugTextManager_->Update();
 
 		//========================================
 		// ラインの更新
@@ -483,10 +489,13 @@ namespace MagEngine {
 		}
 		//========================================
 		// デバッグテキストの終了処理
-		DebugTextManager::GetInstance()->Finalize();
+		if (debugTextManager_) {
+			debugTextManager_->Finalize();
+			debugTextManager_.reset();
+		}
 		//========================================
 		// audioの終了処理
-		MAudioG::GetInstance()->Finalize();
+		audio_.reset(); // デストラクターが Finalize する
 		//========================================
 		// テクスチャマネージャの終了処理
 		if (textureManager_) {
@@ -495,7 +504,10 @@ namespace MagEngine {
 		}
 		//========================================
 		// モデルマネージャの終了処理
-		ModelManager::GetInstance()->Finalize();
+		if (modelManager_) {
+			modelManager_->Finalize();
+			modelManager_.reset();
+		}
 		//========================================
 		// ラインマネージャの終了処理
 		if (lineManager_) {
@@ -533,6 +545,8 @@ namespace MagEngine {
 			win_->CloseWindow();
 			win_.reset();
 		}
+		// ウィンドウのホイール通知が参照するため、ウィンドウより後に破棄する。
+		input_.reset();
 	}
 
 	///=============================================================================

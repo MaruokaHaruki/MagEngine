@@ -14,15 +14,6 @@
 ///                        namespace MagEngine
 namespace MagEngine {
 
-	DebugTextManager *DebugTextManager::instance_ = nullptr;
-
-	DebugTextManager *DebugTextManager::GetInstance() {
-		if (!instance_) {
-			instance_ = new DebugTextManager();
-		}
-		return instance_;
-	}
-
 	void DebugTextManager::Initialize(WinApp *winApp) {
 		if (!winApp) {
 			// エラーハンドリング: WinAppがnullptrの場合
@@ -50,7 +41,7 @@ namespace MagEngine {
 
 	void DebugTextManager::Update() {
 		// 開始前にテキストのリセット
-		DebugTextManager::GetInstance()->ClearAllTexts();
+		ClearAllTexts();
 
 		if (!camera_)
 			return;
