@@ -12,6 +12,7 @@
 
 namespace MagEngine {
 	class Input;
+	class MicrophoneInput;
 	class CameraManager;
 	class LightManager;
 	class TextureManager;
@@ -36,6 +37,7 @@ namespace MagEngine {
 	/// NOTE: 所有権は各ManagerやFramework側に残し、Sceneへ長寿命サービスを明示的に渡す。
 	struct EngineContext {
 		Input *input = nullptr;
+		MicrophoneInput *microphone = nullptr; // Framework が所有。作品が Start するまで機器は開かない
 		CameraManager *cameraManager = nullptr;
 		LightManager *lightManager = nullptr;
 		TextureManager *textureManager = nullptr;
@@ -60,6 +62,7 @@ namespace MagEngine {
 			// 処理内容：SceneとScene所有ゲームロジックが必ず使う依存を検証する
 			// 理由：初期化順の誤りを Debug 時に明確化するため
 			assert(input);
+			assert(microphone);
 			assert(cameraManager);
 			assert(lightManager);
 			assert(textureManager);

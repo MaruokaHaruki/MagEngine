@@ -28,6 +28,7 @@
 #include "ImGuiSetup.h"
 #endif
 #include "Input.h"
+#include "MicrophoneInput.h"
 #include "SrvSetup.h"
 #include "WinApp.h"
 // Manager
@@ -192,6 +193,8 @@ namespace MagEngine {
 		std::unique_ptr<TextureManager> textureManager_;
 		// 入力。WinApp のホイール通知が参照するため、Finalize でウィンドウの後に破棄する
 		std::unique_ptr<Input> input_;
+		// マイク入力。ウィンドウ（COM の解放）より先に破棄する
+		std::unique_ptr<MicrophoneInput> microphone_;
 		// モデルマネージャ
 		std::unique_ptr<ModelManager> modelManager_;
 		// オーディオ

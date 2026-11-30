@@ -17,6 +17,7 @@
 #include "engine/scene/types/BuiltinObjectTypes.h"
 #include "engine/render/pass/RenderWorld.h"
 #include "engine/graphics/text/TextRenderer.h"
+#include "engine/input/MicrophoneInput.h"
 #include "engine/graphics/object3d/Object3d.h"
 #include "engine/render/resource/model/ModelManager.h"
 #include "application/scene/GameScene.h"
@@ -173,6 +174,7 @@ namespace {
 			initializedSceneHost_ = true;
 			ApplySpriteScene("RegressionMissing.bmp");
 			VerifyTextColors();
+			Require(engineContext_.microphone && !engineContext_.microphone->IsCapturing(), "Microphone was opened before the game started it");
 		}
 
 		///=============================================================================
@@ -540,6 +542,29 @@ namespace {
 	}
 
 	///=============================================================================
+	/// マイクの解析：無音、低い周波数の正弦波（声と判定）、符号が毎回変わる信号（雑音と判定）
+	void VerifyMicrophoneAnalysis() {
+		using MagEngine::MicrophoneInput;
+		const MagEngine::MicrophoneSettings settings;
+		std::vector<float> samples(MicrophoneInput::kAnalysisWindow, 0.0f);
+		const auto silence = MicrophoneInput::Analyze(samples, settings, MicrophoneInput::kSilenceDb);
+		Require(silence.rmsDb == MicrophoneInput::kSilenceDb && !silence.voiceDetected, "Silence was not analyzed as silent");
+		for (size_t i = 0; i < samples.size(); ++i) {
+			samples[i] = 0.5f * std::sin(2.0f * std::numbers::pi_v<float> * 200.0f * static_cast<float>(i) / 48000.0f);
+		}
+		const auto tone = MicrophoneInput::Analyze(samples, settings, MicrophoneInput::kSilenceDb);
+		Require(std::abs(tone.rms - 0.3536f) < 0.01f && tone.zeroCrossingRate < 0.02f && tone.voiceDetected, "Low tone was not detected as voice");
+		const float expectedSmoothed = MicrophoneInput::kSilenceDb + (tone.rmsDb - MicrophoneInput::kSilenceDb) * settings.smoothing;
+		Require(std::abs(tone.smoothedDb - expectedSmoothed) < 0.001f, "Microphone smoothing used the wrong factor");
+		// 符号の情報を捨てる（絶対値で保存する）とゼロクロス率が 0 になり、この信号も声と判定してしまう。
+		for (size_t i = 0; i < samples.size(); ++i) {
+			samples[i] = i % 2 ? -0.5f : 0.5f;
+		}
+		const auto noise = MicrophoneInput::Analyze(samples, settings, MicrophoneInput::kSilenceDb);
+		Require(noise.zeroCrossingRate > 0.99f && !noise.voiceDetected, "Alternating noise was detected as voice");
+	}
+
+	///=============================================================================
 	/// 画面効果の保存・再読込と、登録簿による拒否
 	void VerifyPostEffectDocument() {
 		using namespace MagEngine;
@@ -630,6 +655,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		VerifySceneSaveConflict();
 		VerifyBuiltinEditorTypes();
 		VerifyPostEffectDocument();
+		VerifyMicrophoneAnalysis();
 		Require(MagEngine::EditorInputTests::VerifySimulationInput(), "Input was lost before a tick or repeated across ticks");
 		VerifyProductionScene();
 		ProductionRegression regression;

@@ -10,6 +10,7 @@
 #include "ModelManager.h"
 #include "EditorUiSystem.h"
 #include "LineManager.h"
+#include "MicrophoneInput.h"
 #include "Input.h"
 #include "WinApp.h"
 #include "PostEffectManager.h"
@@ -335,6 +336,7 @@ namespace MagEngine {
 					return std::pair{(bounds.min + bounds.max) * 0.5f,
 						MagMath::Vector3{(std::max)(size.x, minimum), (std::max)(size.y, minimum), (std::max)(size.z, minimum)}};
 				});
+			runtimeWorld_->SetEngine(context_);
 			runtimeWorld_->SetSpawnValidator([this](const SceneDocument &candidate, std::string &error) {
 				return store_->ValidateAssets(candidate, error);
 			});
@@ -357,6 +359,8 @@ namespace MagEngine {
 		runtimeStep_.Reset();
 		runtimeWasPaused_ = false;
 		context_->input->EndSimulationTick();
+		// 作品が開いたマイクを再生の外まで開いたままにしない。
+		context_->microphone->Stop();
 		session_.Stop();
 		hasApplied_ = false;
 		if (options_.editor && panels_) {

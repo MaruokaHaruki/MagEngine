@@ -14,6 +14,7 @@
 #include <utility>
 
 namespace MagEngine {
+    struct EngineContext;
     ///=============================================================================
     /// 実行時の参照と振る舞い
     struct ObjectHandle {
@@ -106,6 +107,10 @@ namespace MagEngine {
         /// @brief 実行文書の画面効果（上から順に掛ける）。変更は次の描画で反映し、停止すると編集文書の値に戻る。
         /// @warning 未登録の ID や範囲外の値を書くと次の反映で検証に失敗し、再生がエラーで止まる。
         std::vector<PostEffectEntry> &PostEffects() { return document_.postEffects; }
+        /// @brief 入力・マイク・音声などエンジンのサービス。再生中は SceneHost が設定する。単体の World では nullptr
+        const EngineContext *TryGetEngine() const { return engine_; }
+        /// @param engine 非所有。Framework 所有で World より長く生きる
+        void SetEngine(const EngineContext *engine) { engine_ = engine; }
 
         template<class T, class... Args>
         T *AddComponent(ObjectHandle owner, Args &&...args) {
@@ -144,6 +149,7 @@ namespace MagEngine {
         };
 
         SceneDocument &document_;
+        const EngineContext *engine_ = nullptr; // 非所有。SetEngine を参照
         const uint64_t token_;
         ModelBox modelBox_;
         SpawnValidator spawnValidator_;

@@ -202,6 +202,8 @@ namespace MagEngine {
 		input_ = std::make_unique<Input>();
 		input_->Initialize(win_->GetWindowClass().hInstance, win_->GetWindowHandle());
 		win_->SetMouseWheelHandler([input = input_.get()](short delta) { input->OnMouseWheel(delta); });
+		// マイクは作品が Start するまで開かない。COM は WinApp が初期化済み
+		microphone_ = std::make_unique<MicrophoneInput>();
 
 		///--------------------------------------------------------------
 		/// 					 カメラの初期化
@@ -355,6 +357,7 @@ namespace MagEngine {
 		// 処理内容：Framework 所有のサービスを Context へ集約する
 		// 理由：Scene・Host・Component が同じ経路でサービスを受け取り、差し替えられるようにするため
 		engineContext_.input = input_.get();
+		engineContext_.microphone = microphone_.get();
 		engineContext_.cameraManager = cameraManager_.get();
 		engineContext_.lightManager = lightManager_.get();
 		engineContext_.textureManager = textureManager_.get();
@@ -398,6 +401,7 @@ namespace MagEngine {
 #if !ENABLE_IMGUI
 		input_->Update();
 #endif
+		microphone_->Update();
 		previousFrameTime_ = currentFrameTime;
 		hasPreviousFrameTime_ = true;
 		const FrameTime frameTime = FrameTime::Create(rawDeltaTime);
@@ -496,6 +500,8 @@ namespace MagEngine {
 		//========================================
 		// audioの終了処理
 		audio_.reset(); // デストラクターが Finalize する
+		// WinApp が COM を解放する前に機器を閉じる
+		microphone_.reset();
 		//========================================
 		// テクスチャマネージャの終了処理
 		if (textureManager_) {
