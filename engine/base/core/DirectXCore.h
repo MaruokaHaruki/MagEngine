@@ -16,6 +16,7 @@
 #include <format>
 #include <string>
 #include <thread>
+#include <vector>
 #include <wrl.h>
 //========================================
 // 自作関数
@@ -24,8 +25,6 @@
 #include "DescriptorAllocator.h"
 #include "FrameContext.h"
 #include "Logger.h"
-#include "FullscreenPassRendere.h"
-#include "GrayscaleEffect.h"
 #include "engine/render/pipeline/PipelineRecipe.h"
 #include "engine/render/graph/RenderGraph.h"
 #include "engine/render/graph/RenderTransitionExecutor.h"
@@ -62,6 +61,7 @@ namespace MagEngine {
 	class PostEffectManager;
 	class RenderBarrierRecorder;
 	class TextureManager;
+	/// @brief 描画デバイス、コマンドキュー、フレーム資源を所有し、送信と Fence 待機を管理する。
 	class DirectXCore : public IRenderResourceResolver {
 	public:
 		///--------------------------------------------------------------
@@ -70,6 +70,10 @@ namespace MagEngine {
 		//========================================
 		/// @brief PresentColorへの描画準備
 		void BeginPresentRenderTarget();
+
+		/// @brief BeginPresentRenderTarget で準備した BackBuffer を、クリアせずに描画先へ戻す
+		/// @note 中間 RT へ切り替えた後、最終段を PresentColor へ書くときに呼ぶ。
+		void BindPresentRenderTarget();
 
 		/// @brief フレーム中の手動Barrier発行をRenderGraph記録と同期する
 		void SetRenderBarrierRecorder(RenderBarrierRecorder *recorder);
@@ -100,7 +104,12 @@ namespace MagEngine {
 
 		//========================================
 		/// @brief WaitForGpuIdle GPUに積まれた処理の完了を待つ
-		void WaitForGpuIdle();
+		/// @param allowRemoved 終了処理に限り、消失済みデバイスの待機を省略する
+		void WaitForGpuIdle(bool allowRemoved = false);
+		/// @brief UI/GPU記録開始前にサイズ依存資源を交換。失敗時は描画を続けないこと
+		bool ResizeSurface(SurfaceSize size, std::string &error);
+		/// @brief GPU資源へ適用済みのピクセル寸法
+		SurfaceSize GetRenderSize() const { return {swapChainDesc_.Width, swapChainDesc_.Height}; }
 
 		///--------------------------------------------------------------
 		///						 ダイレクトXの初期化系
@@ -238,11 +247,11 @@ namespace MagEngine {
 		Microsoft::WRL::ComPtr<ID3D12Resource> CreateTextureResource(const DirectX::TexMetadata &metadata);
 
 		//========================================
-		/// @brief UploadTextureData テクスチャデータのアップロード
-		/// @param texture テクスチャリソース
+		/// @brief 現在のコマンドリストにテクスチャ転送を記録する
+		/// @param texture 転送先。呼び出し側がGPU完了まで保持する。
 		/// @param mipImages ミップマップ画像
-		/// @return
-		Microsoft::WRL::ComPtr<ID3D12Resource> UploadTextureData(Microsoft::WRL::ComPtr<ID3D12Resource> texture, const DirectX::ScratchImage &mipImages);
+		/// @note 転送用の中間バッファはDirectXCoreが送信Fenceの完了まで保持する。
+		void UploadTextureData(ID3D12Resource &texture, const DirectX::ScratchImage &mipImages);
 
 		//========================================
 		/// @brief CompileShader シェーダーのコンパイル
@@ -283,8 +292,8 @@ namespace MagEngine {
 		void CreateOffScreenRootSignature();
 
 		//========================================
-		/// @brief CreateOffScreenPipeLine オフスクリーン用のパイプラインを生成
-		void CreateOffScreenPipeLine();
+		/// @brief CreateOffScreenPipeline オフスクリーン用のパイプラインを生成
+		void CreateOffScreenPipeline();
 
 		/// @brief RenderTexture表示用Fullscreen PSO設定をRecipeとして作成
 		PipelineRecipe CreateRenderTexturePipelineRecipe() const;
@@ -343,6 +352,9 @@ namespace MagEngine {
 		//========================================
 		/// @brief GetDevice デバイスの取得
 		/// \return デバイスポインタ
+		/// @brief DirectXCoreが所有するキューを借用する
+		ID3D12CommandQueue *GetCommandQueue() const { return commandQueue_.Get(); }
+
 		Microsoft::WRL::ComPtr<ID3D12Device> GetDevice() {
 			return device_;
 		}
@@ -492,6 +504,9 @@ namespace MagEngine {
 		//========================================
 		// フレーム単位のコマンド記録状態
 		std::array<FrameContext, FramesInFlight> frameContexts_;
+		// 現在のコマンドリストが参照する転送元。送信Fence完了後に解放する。
+		std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> textureUploadBuffers_;
+		friend struct TextureUploadTests; // 制作回帰で中間バッファの寿命を確認する。
 		Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList_;
 		RenderBarrierRecorder *renderBarrierRecorder_ = nullptr;
 		RenderTransitionExecutor *renderTransitionExecutor_ = nullptr;
@@ -561,9 +576,5 @@ namespace MagEngine {
 		Microsoft::WRL::ComPtr<ID3D12RootSignature> renderTextureRootSignature_;
 		/// @brief graphicsPipelineState_ レンダーテクスチャのパイプラインステート
 		Microsoft::WRL::ComPtr<ID3D12PipelineState> renderTextureGraphicsPipelineState_;
-
-		//========================================
-		// グレースケール
-		GrayscaleEffect grayscaleEffect_;
 	};
 }

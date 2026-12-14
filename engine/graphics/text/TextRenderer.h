@@ -6,6 +6,7 @@
 #include "VertexData.h"
 
 #include <cstdint>
+#include <optional>
 #include <d3d12.h>
 #include <string>
 #include <unordered_map>
@@ -68,14 +69,19 @@ namespace MagEngine {
 		uint32_t GetDrawCallCount() const { return drawCallCount_; }
 		uint32_t GetMissingGlyphCount() const { return missingGlyphCount_; }
 		uint32_t GetBufferCapacity() const { return glyphCapacity_; }
+		/// @brief 回帰用。RegisterRenderables 後に、描画範囲 index の色として GPU 用領域へ書いた値を返す。範囲外なら nullopt
+		std::optional<MagMath::Vector4> GetWrittenRangeColorForTesting(uint32_t index) const;
 
 	private:
+		/// @brief 共通のテキスト頂点バッファから同じ色で描画するインデックス範囲。
 		struct DrawRange { uint32_t indexOffset = 0; uint32_t indexCount = 0; MagMath::Vector4 color{}; };
 		bool LoadMetrics(const std::string &metricsPath, std::string &errorMessage);
 		bool DecodeUtf8(const std::string &text);
 		void BuildGeometry();
 		void AppendGlyph(const GlyphMetrics &glyph, float penX, float penY, float scale, const MagMath::Vector2 &rotationOrigin, float rotationRadians);
 		void EnsureGpuCapacity(uint32_t requiredGlyphs);
+		/// @brief 描画範囲ごとの色の定数バッファ領域を確保する。足りなければ倍に広げる
+		void EnsureMaterialCapacity(uint32_t requiredRanges);
 		const GlyphMetrics *FindGlyph(uint32_t codePoint) const;
 
 		SpriteSetup *spriteSetup_ = nullptr; // Engine側が所有するスプライト設定への非所有参照。Finalize()前まで有効である必要がある。
@@ -94,16 +100,18 @@ namespace MagEngine {
 		Microsoft::WRL::ComPtr<ID3D12Resource> transformationBuffer_;
 		MagMath::VertexData *mappedVertices_ = nullptr;
 		uint32_t *mappedIndices_ = nullptr;
-		MagMath::Material *materialData_ = nullptr;
+		uint8_t *mappedMaterials_ = nullptr; // 描画範囲ごとの Material を kMaterialStride 間隔で並べる。GPU が読み終えるのは同フレームの Fence 待機による
 		MagMath::TransformationMatrix *transformationData_ = nullptr;
 		D3D12_VERTEX_BUFFER_VIEW vertexBufferView_{};
 		D3D12_INDEX_BUFFER_VIEW indexBufferView_{};
 		uint32_t glyphCapacity_ = 0;
+		uint32_t materialCapacity_ = 0; // 確保済みの描画範囲数
 		uint32_t glyphCount_ = 0;
 		uint32_t missingGlyphCount_ = 0;
 		uint32_t drawCallCount_ = 0;
 		bool isRegistered_ = false;
 		bool isReady_ = false;
+		static constexpr size_t kMaterialStride = (sizeof(MagMath::Material) + 255) & ~size_t(255); // CBV のアドレスは 256 バイト境界
 		static constexpr uint32_t kMaxGlyphsPerFrame = 2048; // 毎フレームの頂点・インデックス転送量を固定上限に抑える。
 	};
 }

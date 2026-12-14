@@ -1,6 +1,6 @@
 /*********************************************************************
  * \file   ModelManager.h
- * \brief
+ * \brief  読込済みモデルの所有と共有
  *
  * \author Harukichimaru
  * \date   November 2024
@@ -20,10 +20,11 @@
 ///                        namespace MagEngine
 namespace MagEngine {
 	class TextureManager;
+	/// @brief モデルを資産パスで管理し、利用側に非所有参照を提供する。
 	class ModelManager {
 		///--------------------------------------------------------------
-		///						 シングルトン化
-	private:
+		///						 生成と破棄（所有者は MagFramework）
+	public:
 		// コンストラクタ
 		ModelManager() = default;
 		// デストラクタ
@@ -40,15 +41,16 @@ namespace MagEngine {
 		void Initialize(DirectXCore *dxCore, TextureManager &textureManager);
 
 		/**----------------------------------------------------------------------------
-		 * \brief  LoadMedel モデルの読み込み
+		 * \brief  LoadModel モデルの読み込み
 		 * \param  filePath ファイルパス
-		 * \note
+		 * \note 検証・GPU生成・テクスチャ読込の成功後に登録する。失敗は資産名付き例外で通知する。
 		 */
 		void LoadModel(const std::string &filePath);
 
 		/**----------------------------------------------------------------------------
 		 * \brief  FindModel モデルデータの検索
 		 * \param  filePath ファイルパス
+		 * \note 検証・GPU生成・テクスチャ読込の成功後に登録する。失敗は資産名付き例外で通知する。
 		 * \return Model* モデルデータ
 		 * \note
 		 */
@@ -71,14 +73,6 @@ namespace MagEngine {
 		ModelSetup *GetModelSetup() const {
 			return modelSetup_.get();
 		}
-
-	public:
-		/**----------------------------------------------------------------------------
-		 * \brief  GetInstance インスタンス取得
-		 * \return ModelManager* インスタンス
-		 * \note
-		 */
-		static ModelManager *GetInstance();
 
 		///--------------------------------------------------------------
 		///							メンバ変数

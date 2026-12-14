@@ -13,6 +13,7 @@
 namespace MagEngine {
 	struct RenderPassEntry;
 
+	/// @brief RenderGraphの論理リソースIDから描画基盤が所有するD3D12リソースを解決する。
 	class IRenderResourceResolver {
 	public:
 		virtual ~IRenderResourceResolver() = default;
@@ -28,12 +29,14 @@ namespace MagEngine {
 		DuplicateBoundaryExecution,
 	};
 
+	/// @brief 遷移境界の処理結果。失敗区分と対象の計画を保持する。
 	struct RenderTransitionExecutionResult {
 		bool isValid = true;
 		RenderTransitionExecutionError error = RenderTransitionExecutionError::None;
 		RenderResourceTransitionPlan plan{};
 	};
 
+	/// @brief 描画境界の遷移計画から実リソースを解決し、コマンドリストにバリアを記録する。
 	class RenderTransitionExecutor {
 	public:
 		RenderTransitionExecutor(

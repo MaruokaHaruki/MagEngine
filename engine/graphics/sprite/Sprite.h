@@ -83,6 +83,8 @@ namespace MagEngine {
 		 *         ビュー行列を指定することで特殊なカメラ効果を適用可能
 		 */
 		void Update(MagMath::Matrix4x4 viewMatrix = MagMath::Identity4x4());
+		/// @brief 3Dの姿勢と描画カメラの投影を使用する。
+		void UpdateWorld(const MagMath::Matrix4x4 &world, const MagMath::Matrix4x4 &viewProjection);
 
 		/**----------------------------------------------------------------------------
 		 * \brief  Draw 描画

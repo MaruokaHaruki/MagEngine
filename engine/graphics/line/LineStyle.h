@@ -8,6 +8,7 @@
 #include "MagMath.h"
 
 namespace MagEngine {
+	/// @brief 線の描画モードと外観を指定する。
 	struct LineStyle {
 		LineRenderMode mode = LineRenderMode::World;
 		MagMath::Vector4 color{1.0f, 1.0f, 1.0f, 1.0f};

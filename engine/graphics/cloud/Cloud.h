@@ -49,10 +49,10 @@ namespace MagEngine {
 		MagMath::Matrix4x4 viewProj;	 // ビュープロジェクション行列（深度値計算用）
 	};
 
-	/**----------------------------------------------------------------------------	 * \brief  BulletHoleGPU 弾痕データ(GPU用)
+	/**----------------------------------------------------------------------------	 * \brief  CloudHoleGPU 弾痕データ(GPU用)
 	 * \note   レイマーチング時にSDFで弾痕を表現するためのデータ
 	 */
-	struct alignas(16) BulletHoleGPU {
+	struct alignas(16) CloudHoleGPU {
 		MagMath::Vector3 origin{0.0f, 0.0f, 0.0f};	  ///< 弾の開始位置
 		float startRadius = 0.5f;					  ///< 弾痕の開始半径（入口）
 		MagMath::Vector3 direction{0.0f, 1.0f, 0.0f}; ///< 弾の正規化方向ベクトル
@@ -121,12 +121,12 @@ namespace MagEngine {
 	};
 
 	/**----------------------------------------------------------------------------
-	 * \brief  BulletHoleBuffer 弾痕配列定数バッファ(GPU用)
+	 * \brief  CloudHoleBuffer 弾痕配列定数バッファ(GPU用)
 	 * \note   最大8個の弾痕を管理（移動体の通過表現との両立）
 	 */
-	struct alignas(16) BulletHoleBuffer {
-		static constexpr int kMaxBulletHoles = 8;	// 移動体の通過跡も保持できる数に限定
-		BulletHoleGPU bulletHoles[kMaxBulletHoles]; // 弾痕配列
+	struct alignas(16) CloudHoleBuffer {
+		static constexpr int kMaxHoles = 8;	// 移動体の通過跡も保持できる数に限定
+		CloudHoleGPU bulletHoles[kMaxHoles]; // 弾痕配列
 	};
 
 	///=============================================================================
@@ -167,18 +167,18 @@ namespace MagEngine {
 		 * \param  lifeTime 残存時間（秒単位）
 		 * \note   Counter-Strike風の動的スモークで、弾が通過した軌跡を作成する
 		 */
-		void AddBulletHole(const MagMath::Vector3 &origin,
+		void AddHole(const MagMath::Vector3 &origin,
 						   const MagMath::Vector3 &direction,
 						   float startRadius = 1.5f,
 						   float endRadius = 0.3f,
 						   float coneLength = 10.0f,
 						   float lifeTime = 15.0f,
-						   CloudBulletHoleShape shape = CloudBulletHoleShape::Circle,
+						   CloudHoleShape shape = CloudHoleShape::Circle,
 						   float shapeParam = 0.0f);
 
 		/// @brief 共通パラメータを持つSDF穴を追加する
 		/// @note Shapeごとの個別構造体を増やさず、固定CBレイアウトを維持するための入口。
-		void AddBulletHole(const CloudHoleData &holeData);
+		void AddHole(const CloudHoleData &holeData);
 
 		/// @brief 移動体が雲を通過した軌跡を追加する
 		/// @note 弾痕のデバッグログを出さず、ゲーム中の連続した通過表現に使用する。
@@ -192,7 +192,7 @@ namespace MagEngine {
 		 * \brief  すべての弾痕をクリアする
 		 * \note   シーン切り替え時などに使用
 		 */
-		void ClearBulletHoles();
+		void ClearHoles();
 		///--------------------------------------------------------------
 		///						 静的メンバ関数
 	private:
@@ -234,13 +234,13 @@ namespace MagEngine {
 		 * \param  deltaTime 前フレームからの経過時間（秒）
 		 * \note   lifeTimeを減少させ、0以下になった弾痕を削除する
 		 */
-		void UpdateBulletHoles(float deltaTime);
+		void UpdateHoles(float deltaTime);
 
 		/**----------------------------------------------------------------------------
 		 * \brief  弾痕データをGPUバッファに転送する
 		 * \note   CPU側の弾痕配列をGPU用フォーマットに変換して定数バッファに書き込む
 		 */
-		void TransferBulletHolesToGPU();
+		void TransferHolesToGPU();
 
 		void AddCloudHole(const CloudHoleData &holeData, bool shouldLog);
 
@@ -349,7 +349,7 @@ namespace MagEngine {
 		// 定数バッファ
 		Microsoft::WRL::ComPtr<ID3D12Resource> cameraCB_;				// カメラ用
 		Microsoft::WRL::ComPtr<ID3D12Resource> paramsCB_;				// パラメータ用
-		Microsoft::WRL::ComPtr<ID3D12Resource> bulletHoleCB_;			// 弾痕用
+		Microsoft::WRL::ComPtr<ID3D12Resource> holeCB_;			// 弾痕用
 		Microsoft::WRL::ComPtr<ID3D12Resource> directionalLightBuffer_; // 並行光源用
 		Microsoft::WRL::ComPtr<ID3D12Resource> pointLightBuffer_;		// ポイントライト用
 		Microsoft::WRL::ComPtr<ID3D12Resource> spotLightBuffer_;		// スポットライト用
@@ -359,15 +359,15 @@ namespace MagEngine {
 		CloudCameraConstant *cameraData_ = nullptr;					// カメラデータ
 		CloudRenderParams *paramsData_ = nullptr;					// パラメータデータ
 		CloudRenderParams paramsCPU_;								// CPU側パラメータ
-		BulletHoleBuffer *bulletHoleData_ = nullptr;				// 弾痕データ
+		CloudHoleBuffer *holeBufferData_ = nullptr;				// 弾痕データ
 		MagMath::DirectionalLight *directionalLightData_ = nullptr; // 並行光源データ
 		MagMath::PointLight *pointLightData_ = nullptr;				// ポイントライトデータ
 		MagMath::SpotLight *spotLightData_ = nullptr;				// スポットライトデータ
 
 		//========================================
 		// 弾痕管理
-		std::vector<CloudHoleData> bulletHoles_; // 弾痕配列(CPU側)
-		BulletHoleBuffer bulletHoleBufferCPU_{}; // 弾痕バッファ(CPU側)
+		std::vector<CloudHoleData> holes_; // 弾痕配列(CPU側)
+		CloudHoleBuffer bulletHoleBufferCPU_{}; // 弾痕バッファ(CPU側)
 
 		//========================================
 		// ウェザーマップ

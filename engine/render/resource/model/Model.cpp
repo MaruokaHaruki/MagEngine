@@ -15,25 +15,44 @@
 //---------------------------------------
 // テクスチャマネージャ
 #include "TextureManager.h"
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 ///=============================================================================
 ///                        namespace MagEngine
 namespace MagEngine {
 ///=============================================================================
 ///						初期化
 	void Model::Initialize(ModelSetup *modelSetup, const std::string &directorypath, const std::string &filename) {
-		// modelSetupから受け取る
-		modelSetup_ = modelSetup;
-		// モデルデータの読み込み
-		LoadModelFile(directorypath, filename);
-		// 頂点バッファの作成
-		CreateVertexBuffer();
-		// マテリアルバッファの作成
-		CreateMaterialBuffer();
-		// テクスチャの読み込み
-		modelSetup_->GetTextureManager().LoadTexture(modelData_.material.textureFilePath);
-		// テクスチャ番号を取得して、メンバ変数に格納
-		textureIndex_ = modelSetup_->GetTextureManager().GetTextureIndex(modelData_.material.textureFilePath);
+		if(vertexBuffer_ || materialBuffer_) {
+			throw std::runtime_error("Model " + filename + ": already initialized; GPU references must finish before replacement");
+		}
+		try {
+			if(!modelSetup || !modelSetup->GetDXManager() || !modelSetup->GetDXManager()->GetDevice()) {
+				throw std::runtime_error("model setup/device is not initialized");
+			}
+			//========================================
+			// 一時所有者ですべて生成し、失敗時は不完全なモデルを公開しない
+			Model candidate;
+			candidate.modelSetup_ = modelSetup;
+			candidate.modelData_ = LoadModelFile(directorypath, filename);
+			candidate.CreateVertexBuffer();
+			candidate.CreateMaterialBuffer();
+			auto &textures = modelSetup->GetTextureManager();
+			for(const auto &range : candidate.modelData_.meshRanges) {
+				textures.LoadTexture(range.material.textureFilePath);
+			}
+
+			modelData_ = std::move(candidate.modelData_);
+			vertexBuffer_ = std::move(candidate.vertexBuffer_);
+			materialBuffer_ = std::move(candidate.materialBuffer_);
+			vertexBufferView_ = candidate.vertexBufferView_;
+			materialData_ = candidate.materialData_;
+			modelSetup_ = modelSetup;
+		} catch(const std::exception &error) {
+			throw std::runtime_error("Model " + directorypath + "/" + filename + ": " + error.what());
+		}
 	}
 
 	///=============================================================================
@@ -56,19 +75,14 @@ namespace MagEngine {
 		// マテリアルバッファの設定
 		commandList->SetGraphicsRootConstantBufferView(0, materialBuffer_->GetGPUVirtualAddress());
 
-		// SRVのDescriptorTableの設定
-		commandList->SetGraphicsRootDescriptorTable(2, modelSetup_->GetTextureManager().GetSrvHandleGPU(modelData_.material.textureFilePath));
-
 		// 環境マップテクスチャの設定
 		if(modelSetup_->HasEnvironmentTexture()) {
 			commandList->SetGraphicsRootDescriptorTable(7, modelSetup_->GetTextureManager().GetSrvHandleGPU(modelSetup_->GetEnvironmentTexture()));
 		}
 
-		// 描画(DrawCall)
-		commandList->DrawInstanced(UINT(modelData_.vertices.size()), 1, 0, 0);
+		DrawMeshRanges(commandList.Get(), 1, static_cast<uint32_t>(modelData_.vertices.size()));
 	}
 
-	// TODO: この関数はどこで使われているのか？
 	///=============================================================================
 	///						インスタンシング描画
 	void Model::InstancingDraw(uint32_t instanceCount) {
@@ -81,27 +95,38 @@ namespace MagEngine {
 		commandList->IASetVertexBuffers(0, 1, &vertexBufferView_);
 		// マテリアルバッファの設定
 		commandList->SetGraphicsRootConstantBufferView(0, materialBuffer_->GetGPUVirtualAddress());
-		// SRVのDescriptorTableの設定
-		commandList->SetGraphicsRootDescriptorTable(2, modelSetup_->GetTextureManager().GetSrvHandleGPU(modelData_.material.textureFilePath));
-		// 描画(DrawCall)
-		commandList->DrawInstanced(6, instanceCount, 0, 0);
+		// 既存の四角形用経路は先頭2三角形を使用する。
+		DrawMeshRanges(commandList.Get(), instanceCount, (std::min)(6u, static_cast<uint32_t>(modelData_.vertices.size())));
 	}
 
 	///=============================================================================
 	///						テクスチャの変更
 	void Model::ChangeTexture(const std::string &textureFilePath) {
-		// 新しいテクスチャを読み込む
-		modelSetup_->GetTextureManager().LoadTexture(textureFilePath);
-
-		// 新しいテクスチャのインデックスを取得して設定
-		textureIndex_ = modelSetup_->GetTextureManager().GetTextureIndex(textureFilePath);
-
-		// マテリアルデータを更新
-		modelData_.material.textureFilePath = textureFilePath;
+		if(!modelSetup_) { throw std::runtime_error("Model is not initialized"); }
+		auto &textures = modelSetup_->GetTextureManager();
+		textures.LoadTexture(textureFilePath);
+		textureOverride_ = textures.GetSrvHandleGPU(textureFilePath);
 	}
 
 	///=============================================================================
 	///						ローカルメンバ関数
+	///--------------------------------------------------------------
+	///						 材質ごとの描画
+	void Model::DrawMeshRanges(ID3D12GraphicsCommandList *commandList, uint32_t instanceCount, uint32_t vertexCount) {
+		if(textureOverride_) {
+			commandList->SetGraphicsRootDescriptorTable(2, *textureOverride_);
+			commandList->DrawInstanced(vertexCount, instanceCount, 0, 0);
+			return;
+		}
+		auto &textures = modelSetup_->GetTextureManager();
+		for(const auto &range : modelData_.meshRanges) {
+			if(range.firstVertex >= vertexCount) { break; }
+			const auto count = (std::min)(range.vertexCount, vertexCount - range.firstVertex);
+			commandList->SetGraphicsRootDescriptorTable(2, textures.GetSrvHandleGPU(range.material.textureFilePath));
+			commandList->DrawInstanced(count, instanceCount, range.firstVertex, 0);
+		}
+	}
+
 	///--------------------------------------------------------------
 	///						 ファイル読み込み関数
 	/// NOTE:ディレクトリパスとファイルネームの設定を忘れずに
@@ -126,7 +151,7 @@ namespace MagEngine {
 
 	///--------------------------------------------------------------
 	///						 OBJファイル読み込み関数
-	void Model::LoadModelFile(const std::string &directoryPath, const std::string &filename) {
+	MagMath::ModelData Model::LoadModelFile(const std::string &directoryPath, const std::string &filename) {
 		//========================================
 		// Assimpインポーターの作成
 		Assimp::Importer importer;
@@ -134,7 +159,12 @@ namespace MagEngine {
 		const aiScene *scene = importer.ReadFile(filePath, aiProcess_FlipWindingOrder | aiProcess_FlipUVs);
 		//========================================
 		// 読み込みエラーのチェック
-		assert(scene && scene->HasMeshes() && "Failed to load the model file.");
+		auto fail = [&filePath](const char *reason) { throw std::runtime_error("Model " + filePath + ": " + reason); };
+		if(!scene || !scene->HasMeshes() || !scene->mMeshes || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE)) {
+			throw std::runtime_error("Model " + filePath + ": no complete meshes: " + importer.GetErrorString());
+		}
+		MagMath::ModelData modelData{};
+		bool hasDiffuseTexture = false;
 		//========================================
 		// シーンの階層構造を構築
 
@@ -142,18 +172,28 @@ namespace MagEngine {
 		// メッシュの取得
 		for(uint32_t meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex) {
 			aiMesh *mesh = scene->mMeshes[meshIndex];
-			assert(mesh->HasNormals() && "Mesh does not have normals.");
-			assert(mesh->HasTextureCoords(0) && "Mesh does not have texture coordinates.");
+			if(!mesh || !mesh->HasPositions() || !mesh->HasNormals() || !mesh->HasTextureCoords(0) ||
+			   !mesh->mFaces || mesh->mNumFaces == 0) {
+				fail("mesh requires positions, normals, UV0 and faces");
+			}
+			if(!scene->mMaterials || mesh->mMaterialIndex >= scene->mNumMaterials || !scene->mMaterials[mesh->mMaterialIndex]) {
+				fail("invalid material index");
+			}
+			const auto firstVertex = static_cast<uint32_t>(modelData.vertices.size());
 			//---------------------------------------
 			// faseを解析
 			for(uint32_t faceIndex = 0; faceIndex < mesh->mNumFaces; ++faceIndex) {
 				aiFace &face = mesh->mFaces[faceIndex];
-				assert(face.mNumIndices == 3 && "Only triangular faces are supported.");
+				if(face.mNumIndices != 3 || !face.mIndices) { fail("only triangular faces are supported"); }
+				if(modelData.vertices.size() > (std::numeric_limits<UINT>::max)() / sizeof(MagMath::VertexData) - 3) {
+					fail("vertex buffer exceeds D3D12 view capacity");
+				}
 				//========================================
 				// 頂点データの取得
 				for(uint32_t vertexIndex = 0; vertexIndex < face.mNumIndices; ++vertexIndex) {
 					uint32_t index = face.mIndices[vertexIndex];
-					MagMath::VertexData vertexData;
+					if(index >= mesh->mNumVertices) { fail("vertex index out of range"); }
+					MagMath::VertexData vertexData{};
 					vertexData.position.x = mesh->mVertices[index].x;
 					vertexData.position.y = mesh->mVertices[index].y;
 					vertexData.position.z = mesh->mVertices[index].z;
@@ -163,26 +203,34 @@ namespace MagEngine {
 					vertexData.normal.x = mesh->mNormals[index].x;
 					vertexData.normal.y = mesh->mNormals[index].y;
 					vertexData.normal.z = mesh->mNormals[index].z;
+					if(!std::isfinite(vertexData.position.x) || !std::isfinite(vertexData.position.y) || !std::isfinite(vertexData.position.z) ||
+					   !std::isfinite(vertexData.normal.x) || !std::isfinite(vertexData.normal.y) || !std::isfinite(vertexData.normal.z) ||
+					   !std::isfinite(vertexData.texCoord.x) || !std::isfinite(vertexData.texCoord.y)) { fail("non-finite vertex data"); }
 					// aiProcess_MakeLeftHandedはz* = -1で､右手系から左手系に変換するため手動で対処
 					vertexData.position.z *= -1.0f;
 					vertexData.normal.z *= -1.0f;
-					modelData_.vertices.push_back(vertexData);
+					modelData.vertices.push_back(vertexData);
 				}
 			}
 			//---------------------------------------
 			// マテリアルデータの解析
-			if(mesh->mMaterialIndex >= 0) {
-				aiMaterial *material = scene->mMaterials[mesh->mMaterialIndex];
-				//========================================
-				// マテリアルの取得
-				aiString texturePath;
-				if(material->GetTexture(aiTextureType_DIFFUSE, 0, &texturePath) == AI_SUCCESS) {
-					std::string textureFilePath = texturePath.C_Str();
-					modelData_.material.textureFilePath = textureFilePath;
-				}
+			const aiMaterial *material = scene->mMaterials[mesh->mMaterialIndex];
+			aiString texturePath;
+			const bool hasTexture = material->GetTexture(aiTextureType_DIFFUSE, 0, &texturePath) == AI_SUCCESS && texturePath.length > 0;
+			hasDiffuseTexture |= hasTexture;
+			// diffuse 指定のない区間はモデル共通の色と照明をそのまま使う。
+			const std::string textureFilePath = hasTexture ? texturePath.C_Str() : "white1x1.dds";
+			const auto vertexCount = static_cast<uint32_t>(modelData.vertices.size()) - firstVertex;
+			auto &ranges = modelData.meshRanges;
+			if(!ranges.empty() && ranges.back().material.textureFilePath == textureFilePath) {
+				ranges.back().vertexCount += vertexCount;
+			} else {
+				ranges.push_back({firstVertex, vertexCount, {textureFilePath}});
 			}
 		}
 
+		if(modelData.vertices.empty() || !hasDiffuseTexture) { fail("missing vertices or diffuse texture"); }
+		return modelData;
 	}
 
 	///--------------------------------------------------------------
@@ -232,13 +280,16 @@ namespace MagEngine {
 		vertexBuffer_ = modelSetup_->GetDXManager()->CreateBufferResource(sizeof(MagMath::VertexData) * modelData_.vertices.size());
 		//========================================
 		// 頂点バッファビューを作成する
+		if(!vertexBuffer_) { throw std::runtime_error("cannot create vertex buffer"); }
 		vertexBufferView_.BufferLocation = vertexBuffer_->GetGPUVirtualAddress();			   // リソースの先頭アドレスから使う
 		vertexBufferView_.SizeInBytes = UINT(sizeof(MagMath::VertexData) * modelData_.vertices.size()); // 使用するリソースのサイズは頂点サイズ
 		vertexBufferView_.StrideInBytes = sizeof(MagMath::VertexData);								   // 1頂点あたりのサイズ
 		//========================================
 		// 頂点リソースにデータを書き込む
 		MagMath::VertexData *vertexData = nullptr;
-		vertexBuffer_->Map(0, nullptr, reinterpret_cast<void **>( &vertexData ));
+		if(FAILED(vertexBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&vertexData))) || !vertexData) {
+			throw std::runtime_error("cannot map vertex buffer");
+		}
 		std::memcpy(vertexData, modelData_.vertices.data(), sizeof(MagMath::VertexData) * modelData_.vertices.size());
 	}
 
@@ -246,12 +297,15 @@ namespace MagEngine {
 	///						 マテリアルデータの作成
 	void Model::CreateMaterialBuffer() {
 		materialBuffer_ = modelSetup_->GetDXManager()->CreateBufferResource(sizeof(MagMath::Material));
+		if(!materialBuffer_) { throw std::runtime_error("cannot create material buffer"); }
 		// マテリアルデータ
 		materialData_ = nullptr;
 		// マテリアルデータ書き込み用変数
 		MagMath::Material material = { {1.0f, 1.0f, 1.0f, 1.0f}, true };
 		// 書き込むためのアドレス取得
-		materialBuffer_->Map(0, nullptr, reinterpret_cast<void **>( &materialData_ ));
+		if(FAILED(materialBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&materialData_))) || !materialData_) {
+			throw std::runtime_error("cannot map material buffer");
+		}
 		// 今回は赤を書き込む
 		*materialData_ = material;
 		materialData_->uvTransform = MagMath::Identity4x4();

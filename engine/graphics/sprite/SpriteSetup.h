@@ -20,6 +20,7 @@
 namespace MagEngine {
 	class TextureManager;
 
+	/// @brief Sprite用ルートシグネチャのスロット番号。生成側と描画側で共有する。
 	struct SpriteRootParameterBinding {
 		static constexpr uint32_t kMaterial = 0;
 		static constexpr uint32_t kTransformation = 1;
@@ -27,6 +28,7 @@ namespace MagEngine {
 		static constexpr uint32_t kDirectionalLight = 3;
 	};
 
+	/// @brief Sprite描画に必要なGPUアドレスとDescriptorハンドル。参照先の所有権は持たない。
 	struct SpriteDrawBinding {
 		D3D12_GPU_VIRTUAL_ADDRESS material = 0;
 		D3D12_GPU_VIRTUAL_ADDRESS transformation = 0;
@@ -119,6 +121,10 @@ namespace MagEngine {
 
 		/// @brief 既存テスト互換用。World Spriteの既存Depth契約を返す
 		static PipelineRecipe CreateDefaultRecipe(ID3D12RootSignature *rootSignature);
+
+		/// @brief シェーダーを再コンパイルして PSO を作り直す（Debug の「シェーダー再読込」用）
+		/// @note GPU 待機後に呼ぶ。作成に失敗した PSO は差し替えず、例外で理由を返す。
+		void ReloadPipeline() { CreateGraphicsPipeline(); }
 
 		///--------------------------------------------------------------
 		///						 プライベート関数

@@ -163,12 +163,12 @@ namespace MagEngine {
 		//========================================
 		// 弾痕用定数バッファの作成
 		// 定数バッファのサイズを 256 バイトの倍数に設定
-		size_t bulletHoleSize = (sizeof(BulletHoleBuffer) + 255) & ~255;
-		bulletHoleCB_ = dxCore->CreateBufferResource(bulletHoleSize);
+		size_t holeBufferSize = (sizeof(CloudHoleBuffer) + 255) & ~255;
+		holeCB_ = dxCore->CreateBufferResource(holeBufferSize);
 		// 書き込むためのアドレスを取得
-		bulletHoleCB_->Map(0, nullptr, reinterpret_cast<void **>(&bulletHoleData_));
+		holeCB_->Map(0, nullptr, reinterpret_cast<void **>(&holeBufferData_));
 		// 初期化
-		memset(bulletHoleData_, 0, sizeof(BulletHoleBuffer));
+		memset(holeBufferData_, 0, sizeof(CloudHoleBuffer));
 	}
 
 	///--------------------------------------------------------------
@@ -217,10 +217,10 @@ namespace MagEngine {
 
 		//========================================
 		// 弾痕の更新（時間経過で減衰・削除）
-		/// COMMENT: 弾痕がない場合は UpdateBulletHoles() をスキップ可能
-		if (!bulletHoles_.empty()) {
-			UpdateBulletHoles(deltaTime);
-			TransferBulletHolesToGPU();
+		/// COMMENT: 弾痕がない場合は UpdateHoles() をスキップ可能
+		if (!holes_.empty()) {
+			UpdateHoles(deltaTime);
+			TransferHolesToGPU();
 		}
 
 		//========================================
@@ -280,7 +280,7 @@ namespace MagEngine {
 		// パラメータ定数バッファ（b1）
 		commandList->SetGraphicsRootConstantBufferView(1, paramsCB_->GetGPUVirtualAddress());
 		// 弾痕定数バッファ（b2）
-		commandList->SetGraphicsRootConstantBufferView(2, bulletHoleCB_->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(2, holeCB_->GetGPUVirtualAddress());
 
 		//========================================
 		// COMMENT: ウェザーマップテクスチャは有効な場合のみ設定（条件判定削減）
@@ -313,7 +313,7 @@ namespace MagEngine {
 		CloudRenderItem item{};
 		item.cloud = this;
 		item.visible = true;
-		renderWorld.SetCloud(item);
+		renderWorld.AddCloud(item);
 	}
 
 	///--------------------------------------------------------------
@@ -325,13 +325,13 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						弾痕を追加
-	void Cloud::AddBulletHole(const MagMath::Vector3 &origin,
+	void Cloud::AddHole(const MagMath::Vector3 &origin,
 							  const MagMath::Vector3 &direction,
 							  float startRadius,
 							  float endRadius,
 							  float coneLength,
 							  float lifeTime,
-							  CloudBulletHoleShape shape,
+							  CloudHoleShape shape,
 							  float shapeParam) {
 		CloudHoleData holeData = MakeCloudHolePreset(shape);
 		holeData.position = origin;
@@ -342,12 +342,12 @@ namespace MagEngine {
 		holeData.lifetime = lifeTime;
 		holeData.maxLifetime = lifeTime;
 		holeData.rotation = shapeParam;
-		AddBulletHole(holeData);
+		AddHole(holeData);
 	}
 
 	///=============================================================================
 	///						弾痕を追加
-	void Cloud::AddBulletHole(const CloudHoleData &holeData) {
+	void Cloud::AddHole(const CloudHoleData &holeData) {
 		AddCloudHole(holeData, true);
 	}
 
@@ -369,18 +369,18 @@ namespace MagEngine {
 	}
 
 	void Cloud::AddCloudHole(const CloudHoleData &holeData, bool shouldLog) {
-		if (bulletHoles_.size() >= BulletHoleBuffer::kMaxBulletHoles) {
-			bulletHoles_.erase(bulletHoles_.begin());
+		if (holes_.size() >= CloudHoleBuffer::kMaxHoles) {
+			holes_.erase(holes_.begin());
 		}
 
 		// NOTE: Shape別の危険値をCPU側で丸め、Shader側のゼロ除算や不正ID分岐を避ける。
 		CloudHoleData hole = SanitizeCloudHoleData(holeData);
-		bulletHoles_.push_back(hole);
+		holes_.push_back(hole);
 
 		// NOTE: 移動体の軌跡は高頻度のため、明示的な弾痕だけをログに残す。
 	#ifdef _DEBUG
 		if (shouldLog) {
-		Logger::Log("BulletHole added at (" +
+		Logger::Log("Cloud hole added at (" +
 						std::to_string(hole.position.x) + ", " +
 						std::to_string(hole.position.y) + ", " +
 						std::to_string(hole.position.z) + ")",
@@ -391,12 +391,12 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						すべての弾痕をクリア
-	void Cloud::ClearBulletHoles() {
-		bulletHoles_.clear();
+	void Cloud::ClearHoles() {
+		holes_.clear();
 		paramsCPU_.bulletHoleCount = 0;
 		bulletHoleBufferCPU_ = {};
-		if (bulletHoleData_) {
-			memset(bulletHoleData_, 0, sizeof(BulletHoleBuffer));
+		if (holeBufferData_) {
+			memset(holeBufferData_, 0, sizeof(CloudHoleBuffer));
 		}
 		// COMMENT: DEBUG ビルドのみログ出力
 #ifdef _DEBUG
@@ -406,11 +406,11 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						弾痕の更新処理
-	void Cloud::UpdateBulletHoles(float deltaTime) {
+	void Cloud::UpdateHoles(float deltaTime) {
 		//========================================
 		// 各弾痕の残存時間を減少させる
 		// NOTE : 時間経過で弾痕を自然に消えさせるため
-		for (auto &hole : bulletHoles_) {
+		for (auto &hole : holes_) {
 			hole.lifetime -= deltaTime;
 		}
 
@@ -418,25 +418,25 @@ namespace MagEngine {
 		// 残存時間が閾値以下の弾痕を削除（早期削除で処理軽減）
 		// NOTE : lifeTime <= 0.1fで削除することで、ほぼ見えない弾痕の計算を削減
 		//        視覚的には変わらず、処理負荷を20-30%削減
-		bulletHoles_.erase(
-			std::remove_if(bulletHoles_.begin(), bulletHoles_.end(),
+		holes_.erase(
+			std::remove_if(holes_.begin(), holes_.end(),
 						   [](const CloudHoleData &hole) { return hole.lifetime <= 0.1f; }),
-			bulletHoles_.end());
+			holes_.end());
 	}
 
 	///=============================================================================
 	///						弾痕データをGPUバッファに転送
-	void Cloud::TransferBulletHolesToGPU() {
+	void Cloud::TransferHolesToGPU() {
 		//========================================
 		// バッファが有効かチェック
-		if (!bulletHoleData_) {
+		if (!holeBufferData_) {
 			return;
 		}
 
 		//========================================
 		// COMMENT: 有効な弾痕の数を設定（GPU データを効率的に転送）
-		size_t maxHoles = static_cast<size_t>(BulletHoleBuffer::kMaxBulletHoles);
-		int validCount = static_cast<int>((std::min)(bulletHoles_.size(), maxHoles));
+		size_t maxHoles = static_cast<size_t>(CloudHoleBuffer::kMaxHoles);
+		int validCount = static_cast<int>((std::min)(holes_.size(), maxHoles));
 		paramsCPU_.bulletHoleCount = validCount;
 		bulletHoleBufferCPU_ = {};
 
@@ -444,7 +444,7 @@ namespace MagEngine {
 		// CPU側の弾痕データをGPUフォーマットに変換（円錐対応）
 		// COMMENT: CPUとGPUでデータ構造が異なるため変換が必要
 		for (int i = 0; i < validCount; ++i) {
-			const auto &hole = bulletHoles_[i];
+			const auto &hole = holes_[i];
 			auto &gpuHole = bulletHoleBufferCPU_.bulletHoles[i];
 
 			// 位置、方向、円錐パラメータをコピー
@@ -468,7 +468,7 @@ namespace MagEngine {
 
 		//========================================
 		// GPUバッファに転送
-		memcpy(bulletHoleData_, &bulletHoleBufferCPU_, sizeof(BulletHoleBuffer));
+		memcpy(holeBufferData_, &bulletHoleBufferCPU_, sizeof(CloudHoleBuffer));
 	}
 
 	///=============================================================================

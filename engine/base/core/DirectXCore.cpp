@@ -7,6 +7,7 @@
  * \note   デバイス、コマンドキューなどの初期化・管理処理を実装
  *********************************************************************/
 #include "DirectXCore.h"
+#include "RootSignatureBuilder.h"
 #include "engine/render/graph/RenderBarrierRecorder.h"
 #include "engine/render/pipeline/PipelineBuilder.h"
 //========================================
@@ -26,7 +27,6 @@
 namespace MagEngine {
 ///=============================================================================
 ///						描画前処理
-// TODO:ループ内の前処理後処理を作成
 	void DirectXCore::BeginPresentRenderTarget() {
 		/// バックバッファの決定
 		SettleCommandList();
@@ -40,6 +40,10 @@ namespace MagEngine {
 		commandList_->RSSetScissorRects(1, &scissorRect_);
 
 		commandList_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	}
+
+	void DirectXCore::BindPresentRenderTarget() {
+		commandList_->OMSetRenderTargets(1, &swapChainRtvHandles_[currentBackBufferIndex_].cpuHandle, false, &dsvHandle_.cpuHandle);
 	}
 
 	void DirectXCore::SetRenderBarrierRecorder(RenderBarrierRecorder *recorder) {
@@ -154,7 +158,7 @@ namespace MagEngine {
 		ExecuteCommandList();
 		//=======================================
 		// オフスクリーンの初期化
-		CreateOffScreenPipeLine();
+		CreateOffScreenPipeline();
 	}
 
 	///=============================================================================
@@ -165,22 +169,79 @@ namespace MagEngine {
 	}
 
 	///=============================================================================
+	/// フレーム境界でサイズ依存資源を交換する
+	bool DirectXCore::ResizeSurface(SurfaceSize size, std::string &error) {
+		if (!size.width || !size.height || size.width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || size.height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION) {
+			error = "描画サイズが有効範囲外です"; return false;
+		}
+		if (size == GetRenderSize()) return true;
+		try {
+			WaitForGpuIdle();
+			// 候補は交換前に生成する。Descriptorは既存のスロットへ書き直す。
+			auto depth = CreateDepthStencilTextureResource(size.width, size.height);
+			std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, 2> colors;
+			const MagMath::Vector4 clearColor{0.298f, 0.427f, 0.698f, 1};
+			for (auto &color : colors) {
+				color = CreateRenderTextureResource(size.width, size.height, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, clearColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+			}
+			if (!depth || !colors[0] || !colors[1]) { error = "サイズ依存画像の生成に失敗しました"; return false; }
+			// 前フレームの記録を参照するコマンドリストもリセットしてからDXGIへ渡す。
+			if (FAILED(commandList_->Close())) { error = "リサイズ前のコマンド終了に失敗しました"; return false; }
+			BeginFrame();
+			barrier_ = {};
+			for (auto &buffer : swapChainResource_) buffer.Reset();
+			const HRESULT result = swapChain_->ResizeBuffers(SwapChainBufferCount, size.width, size.height, swapChainDesc_.Format, swapChainDesc_.Flags);
+			if (FAILED(result)) { error = std::format("ResizeBuffers failed: 0x{:08X}", static_cast<uint32_t>(result)); return false; }
+			swapChainDesc_.Width = size.width; swapChainDesc_.Height = size.height;
+			GetResourcesFromSwapChain(); CreateRenderTargetViews();
+			depthStencilResource_ = std::move(depth);
+			for (uint32_t i = 0; i < 2; ++i) renderTextureResources_[i] = std::move(colors[i]);
+			D3D12_DEPTH_STENCIL_VIEW_DESC dsv{}; dsv.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+			device_->CreateDepthStencilView(depthStencilResource_.Get(), &dsv, dsvHandle_.cpuHandle);
+			for (uint32_t i = 0; i < 2; ++i) device_->CreateRenderTargetView(renderTextureResources_[i].Get(), &rtvDesc_, renderTextureRtvHandles_[i].cpuHandle);
+			viewport_ = {0, 0, static_cast<float>(size.width), static_cast<float>(size.height), 0, 1};
+			scissorRect_ = {0, 0, static_cast<LONG>(size.width), static_cast<LONG>(size.height)};
+			currentBackBufferIndex_ = swapChain_->GetCurrentBackBufferIndex(); renderResourceIndex_ = 0; renderTargetIndex_ = 1;
+			Logger::Log(std::format("Surface {}x{} RTV={} DSV={} SRV={}", size.width, size.height,
+				rtvAllocator_.GetAllocatedCount(), dsvAllocator_.GetAllocatedCount(), resourceAllocator_.GetAllocatedCount()));
+			return true;
+		} catch (const std::exception &exception) { error = exception.what(); return false; }
+	}
+
+	///=============================================================================
 	///						GPU完了待ち
-	void DirectXCore::WaitForGpuIdle() {
+	void DirectXCore::WaitForGpuIdle(bool allowRemoved) {
 		if(!commandQueue_ || !fence_ || !fenceEvent_) {
 			return;
 		}
 
+		const auto deviceRemoved = [this, allowRemoved]() {
+			const HRESULT reason = device_->GetDeviceRemovedReason();
+			if (SUCCEEDED(reason)) return false;
+			const auto message = std::format("GPU device removed: HRESULT 0x{:08X}", static_cast<uint32_t>(reason));
+			if (!allowRemoved) throw std::runtime_error(message);
+			Logger::Log(message, Logger::LogLevel::Error);
+			return true;
+		};
+		if (deviceRemoved()) return;
+
 		const uint64_t fenceValue = ++nextFenceValue_;
 		hr_ = commandQueue_->Signal(fence_.Get(), fenceValue);
-		assert(SUCCEEDED(hr_));
+		if (FAILED(hr_)) {
+			if (deviceRemoved()) return;
+			throw std::runtime_error("GPU idle signal failed: HRESULT " + std::to_string(hr_));
+		}
 
 		if(fence_->GetCompletedValue() < fenceValue) {
 			hr_ = fence_->SetEventOnCompletion(fenceValue, fenceEvent_);
-			assert(SUCCEEDED(hr_));
-			WaitForSingleObject(fenceEvent_, INFINITE);
+			if (FAILED(hr_)) {
+				if (deviceRemoved()) return;
+				throw std::runtime_error("GPU idle fence failed: HRESULT " + std::to_string(hr_));
+			}
+			if (WaitForSingleObject(fenceEvent_, INFINITE) != WAIT_OBJECT_0) throw std::runtime_error("GPU idle wait failed");
 		}
 
+		if (deviceRemoved()) return;
 		for(FrameContext &frameContext : frameContexts_) {
 			frameContext.SetFenceValue(fenceValue);
 		}
@@ -213,22 +274,28 @@ namespace MagEngine {
 		// HRESULTはWindows系のエラーコードであり、
 		// 開数が成功したかどうかをSUCCEEDマクロで判断できる
 		hr_ = CreateDXGIFactory(IID_PPV_ARGS(&dxgiFactory_));
-		// 初期化の根本的なエラーを判断するためassertにする
-		assert(SUCCEEDED(hr_));
+		// 初期化に失敗した場合は描画を開始できない。
+		if (FAILED(hr_)) throw std::runtime_error(std::format("CreateDXGIFactory2 failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 	}
 
 	///=============================================================================
 	///						使用するアダプタ用変数
 	void DirectXCore::SelectAdapter() {
 		useAdapter_ = nullptr;
+		// NOTE: GPU のある PC で CI と同じ WARP 経路を確かめるため、環境変数で WARP を強制できる。
+		char forceWarp[2]{};
+		size_t forceWarpLength = 0;
+		// 値が長くて ERANGE でも必要長は返るため、空でないことだけを見る。
+		getenv_s(&forceWarpLength, forceWarp, "MAGENGINE_FORCE_WARP");
+		const bool useWarpOnly = forceWarpLength > 1;
 		// 良い順にアダプタを頼む
-		for(UINT i = 0; dxgiFactory_->EnumAdapterByGpuPreference(i,
+		for(UINT i = 0; !useWarpOnly && dxgiFactory_->EnumAdapterByGpuPreference(i,
 			DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&useAdapter_)) !=
 			DXGI_ERROR_NOT_FOUND;
 			i++) {
 		   // アダプターの情報を取得
 			hr_ = useAdapter_->GetDesc3(&adapterDesc_);
-			assert(SUCCEEDED(hr_)); // 取得不可
+			if (FAILED(hr_)) throw std::runtime_error(std::format("IDXGIAdapter4::GetDesc3 failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 			// ソフトウェアアダプタでなければ採用
 			if(!( adapterDesc_.Flags & DXGI_ADAPTER_FLAG3_SOFTWARE )) {
 				// 採用したアダプタの情報をログに出力。Wstringの方に注意
@@ -237,8 +304,18 @@ namespace MagEngine {
 			}
 			useAdapter_ = nullptr; // ソフトウェアアダプタの場合は見なかったことにできる
 		}
-		// 適切なアダプタが見つからなかったので起動不可
-		assert(useAdapter_ != nullptr);
+		if (useAdapter_) { return; }
+
+		//=======================================
+		// ハードウェアアダプタがない場合の代替
+		// NOTE: GPU のない CI ランナーや仮想環境でも起動できるよう、WARP を最後の候補にする。
+		hr_ = dxgiFactory_->EnumWarpAdapter(IID_PPV_ARGS(&useAdapter_));
+		if (FAILED(hr_)) {
+			throw std::runtime_error(std::format("No hardware adapter and EnumWarpAdapter failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
+		}
+		hr_ = useAdapter_->GetDesc3(&adapterDesc_);
+		if (FAILED(hr_)) throw std::runtime_error(std::format("IDXGIAdapter4::GetDesc3 failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
+		Logger::Log(WstringUtility::ConvertString(std::format(L"Use Adapter (WARP);{}", adapterDesc_.Description)), Logger::LogLevel::Warning);
 	}
 
 	///=============================================================================
@@ -249,7 +326,7 @@ namespace MagEngine {
 		// 機能レベルとログ出力用の文字列
 		D3D_FEATURE_LEVEL featureLevels[] = {
 			D3D_FEATURE_LEVEL_12_2, D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_0 };
-		const char *feartureLevelStrings[] = { "12.2", "12.1", "12.0" };
+		const char *featureLevelStrings[] = { "12.2", "12.1", "12.0" };
 		// 高い順に生成できるか試してみる
 		for(size_t i = 0; i < _countof(featureLevels); ++i) {
 			// 採用したアダプタでデバイスを作成
@@ -257,7 +334,7 @@ namespace MagEngine {
 			// 指定した機能レベルでデバイスが生成できたかを確認
 			if(SUCCEEDED(hr_)) {
 				// 生成できたのでログ出力を行ってループを抜ける
-				Logger::Log(std::format("FeatureLevel : {}", feartureLevelStrings[i]), Logger::LogLevel::Info);
+				Logger::Log(std::format("FeatureLevel : {}", featureLevelStrings[i]), Logger::LogLevel::Info);
 				break;
 			}
 		}
@@ -314,7 +391,7 @@ namespace MagEngine {
 		hr_ = device_->CreateCommandQueue(&commandQueueDesc,
 			IID_PPV_ARGS(&commandQueue_));
 // コマンドキューの生成がうまくいかなかったので起動できない
-		assert(SUCCEEDED(hr_));
+		if (FAILED(hr_)) throw std::runtime_error(std::format("CreateCommandQueue failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 	}
 
 	///=============================================================================
@@ -328,7 +405,7 @@ namespace MagEngine {
 		hr_ = device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, frameContexts_[currentFrameContextIndex_].GetCommandAllocator(), nullptr,
 			IID_PPV_ARGS(&commandList_));
 // コマンドリストの生成がうまくいかなかったので起動できない
-		assert(SUCCEEDED(hr_));
+		if (FAILED(hr_)) throw std::runtime_error(std::format("CreateCommandList failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 	}
 
 	///=============================================================================
@@ -343,8 +420,9 @@ namespace MagEngine {
 		swapChainDesc_.BufferCount = SwapChainBufferCount;
 		swapChainDesc_.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 		// コマンドキュー、ウィンドウバレル、設定を渡して生成する
-		hr_ = dxgiFactory_->CreateSwapChainForHwnd(commandQueue_.Get(), winApp_->GetWindowHandle(), &swapChainDesc_, nullptr, nullptr, reinterpret_cast<IDXGISwapChain1 **>( swapChain_.GetAddressOf() ));
-		assert(SUCCEEDED(hr_));
+		hr_ = dxgiFactory_->CreateSwapChainForHwnd(commandQueue_.Get(), winApp_->GetWindowHandle(), &swapChainDesc_, nullptr, nullptr,
+			reinterpret_cast<IDXGISwapChain1 **>(swapChain_.GetAddressOf()));
+		if (FAILED(hr_)) throw std::runtime_error(std::format("CreateSwapChainForHwnd failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 	}
 
 	///=============================================================================
@@ -354,10 +432,10 @@ namespace MagEngine {
 		fence_ = nullptr;
 		nextFenceValue_ = 0;
 		hr_ = device_->CreateFence(nextFenceValue_, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_));
-		assert(SUCCEEDED(hr_));
+		if (FAILED(hr_)) throw std::runtime_error(std::format("CreateFence failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 		// FenceのSignalを持つためのイベントを生成する
 		fenceEvent_ = CreateEvent(NULL, FALSE, FALSE, NULL);
-		assert(fenceEvent_ != nullptr);
+		if (!fenceEvent_) throw std::runtime_error(std::format("CreateEvent failed: {}", GetLastError()));
 	}
 
 	///=============================================================================
@@ -366,8 +444,10 @@ namespace MagEngine {
 		//=======================================
 		// DepthStencilTextureをウィンドウのサイズで作成
 		depthStencilResource_ = CreateDepthStencilTextureResource(winApp_->GetWindowWidth(), winApp_->GetWindowHeight());
+		if (!depthStencilResource_) throw std::runtime_error("Depth stencil allocation failed");
 		// NOTE:DSV DescriptorはDirectXCore所有Allocatorから確保し、Depthリソースより長く保持する
 		dsvHandle_ = dsvAllocator_.Allocate();
+		if (!dsvHandle_.IsValid()) throw std::runtime_error("Depth stencil descriptor allocation failed");
 		//=======================================
 		// dsvの設定
 		D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
@@ -393,7 +473,7 @@ namespace MagEngine {
 		for(uint32_t i = 0; i < SwapChainBufferCount; ++i) {
 			// SwapChainのBufferCountと一致する範囲だけ取得する
 			hr_ = swapChain_->GetBuffer(i, IID_PPV_ARGS(&swapChainResource_[i]));
-			assert(SUCCEEDED(hr_));
+			if (FAILED(hr_)) throw std::runtime_error("SwapChain GetBuffer failed");
 		}
 	}
 
@@ -404,7 +484,7 @@ namespace MagEngine {
 		rtvDesc_.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D; // 2dテクスチャとして書き込む
 		// NOTE:SwapChain BackBufferのRTVはallocatorから順に確保し、手動ptr加算を行わない
 		for(uint32_t i = 0; i < SwapChainBufferCount; ++i) {
-			swapChainRtvHandles_[i] = rtvAllocator_.Allocate();
+			if (!swapChainRtvHandles_[i].IsValid()) swapChainRtvHandles_[i] = rtvAllocator_.Allocate();
 			device_->CreateRenderTargetView(swapChainResource_[i].Get(), &rtvDesc_, swapChainRtvHandles_[i].cpuHandle);
 		}
 	}
@@ -480,7 +560,7 @@ namespace MagEngine {
 		}
 		// コマンドリストの内容を確定させる。すべてのコマンドを積んでからCloseすること
 		hr_ = commandList_->Close();
-		assert(SUCCEEDED(hr_));
+		if (FAILED(hr_)) throw std::runtime_error(std::format("CommandList::Close failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 	}
 
 	///=============================================================================
@@ -499,15 +579,16 @@ namespace MagEngine {
 
 		// GPUとOSに画面の交換を行うように通知する
 		hr_ = swapChain_->Present(1, 0);
-		assert(SUCCEEDED(hr_));
+		if (FAILED(hr_)) throw std::runtime_error(std::format("SwapChain::Present failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 
 		const uint64_t fenceValue = ++nextFenceValue_;
 		hr_ = commandQueue_->Signal(fence_.Get(), fenceValue);
-		assert(SUCCEEDED(hr_));
+		if (FAILED(hr_)) throw std::runtime_error(std::format("CommandQueue::Signal failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 		frameContexts_[currentFrameContextIndex_].SetFenceValue(fenceValue);
 
 		// NOTE:既存の弾・エフェクト・シーン破棄は即時解放のため、DeferredReleaseQueue導入まではGPU参照中破棄を防ぐ。
 		WaitForFrameContext(frameContexts_[currentFrameContextIndex_]);
+		textureUploadBuffers_.clear();
 
 		currentFrameContextIndex_ = (currentFrameContextIndex_ + 1) % FramesInFlight;
 	}
@@ -521,7 +602,7 @@ namespace MagEngine {
 		// 次フレーム用のコマンドリストを準備
 		frameContext.ResetCommandAllocator();
 		hr_ = commandList_->Reset(frameContext.GetCommandAllocator(), nullptr);
-		assert(SUCCEEDED(hr_));
+		if (FAILED(hr_)) throw std::runtime_error(std::format("CommandList::Reset failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 		currentBackBufferIndex_ = swapChain_->GetCurrentBackBufferIndex();
 	}
 
@@ -529,20 +610,26 @@ namespace MagEngine {
 	///						FrameContextのGPU完了待ち
 	void DirectXCore::WaitForFrameContext(const FrameContext &frameContext) {
 		const uint64_t fenceValue = frameContext.GetFenceValue();
-		if(fenceValue == 0 || fence_->GetCompletedValue() >= fenceValue) {
+		const uint64_t completed = fence_->GetCompletedValue();
+		if (completed == UINT64_MAX) throw std::runtime_error("GPU device removed while waiting for frame");
+		if(fenceValue == 0 || completed >= fenceValue) {
 			return;
 		}
 
 		hr_ = fence_->SetEventOnCompletion(fenceValue, fenceEvent_);
-		assert(SUCCEEDED(hr_));
-		WaitForSingleObject(fenceEvent_, INFINITE);
+		if (FAILED(hr_)) throw std::runtime_error(std::format("Fence::SetEventOnCompletion failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
+		if (WaitForSingleObject(fenceEvent_, INFINITE) != WAIT_OBJECT_0) throw std::runtime_error("Frame fence wait failed");
+		const uint64_t completedAfterWait = fence_->GetCompletedValue();
+		if (completedAfterWait == UINT64_MAX || completedAfterWait < fenceValue) {
+			throw std::runtime_error("Frame fence did not complete after waiting");
+		}
 	}
 
 	///=============================================================================
 	///						開放処理
 	void DirectXCore::ReleaseResources() {
 		// GPU処理の完了を待つ（リソース破棄前に必須）
-		WaitForGpuIdle();
+		WaitForGpuIdle(true);
 		
 		if(fenceEvent_) {
 			CloseHandle(fenceEvent_);
@@ -601,12 +688,12 @@ namespace MagEngine {
 	void DirectXCore::CreateDXCCompiler() {
 		// dxcCompilerを初期化
 		hr_ = DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&dxcUtils_));
-		assert(SUCCEEDED(hr_));
+		if (FAILED(hr_)) throw std::runtime_error(std::format("DxcCreateInstance(Utils) failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 		hr_ = DxcCreateInstance(CLSID_DxcCompiler, IID_PPV_ARGS(&dxcCompiler_));
-		assert(SUCCEEDED(hr_));
+		if (FAILED(hr_)) throw std::runtime_error(std::format("DxcCreateInstance(Compiler) failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 		// 現時点でincludeはしないが、includeに対応するために設定を行う
 		hr_ = dxcUtils_->CreateDefaultIncludeHandler(&includeHandler_);
-		assert(SUCCEEDED(hr_));
+		if (FAILED(hr_)) throw std::runtime_error(std::format("CreateDefaultIncludeHandler failed: HRESULT 0x{:08X}", static_cast<uint32_t>(hr_)));
 	}
 
 	///=============================================================================
@@ -685,10 +772,11 @@ namespace MagEngine {
 		// これからシェーダーをコンパイルする旨をログに出す
 		Logger::Log(WstringUtility::ConvertString(std::format(L"Begin Compiler,path:{},profile:{}", filePath, profile)), Logger::LogLevel::Info);
 		// hlseファイルを読む
-		IDxcBlobEncoding *shaderSource = nullptr;
+		Microsoft::WRL::ComPtr<IDxcBlobEncoding> shaderSource;
 		HRESULT hr = dxcUtils_->LoadFile(filePath.c_str(), nullptr, &shaderSource);
-		// 読めなかったら止める
-		assert(SUCCEEDED(hr));
+		if (FAILED(hr)) {
+			throw std::runtime_error("DXC LoadFile failed: " + WstringUtility::ConvertString(filePath) + " HRESULT " + std::to_string(hr));
+		}
 		// 読み込んだファイルの内容を設定する
 		DxcBuffer shaderSourceBuffer = {};
 		shaderSourceBuffer.Ptr = shaderSource->GetBufferPointer();
@@ -708,7 +796,7 @@ namespace MagEngine {
 			L"-Zpr",
 			L"-I", L"resources/shader/" };
 		// 実際にShaderをコンパイルする
-		IDxcResult *shaderResult = nullptr;
+		Microsoft::WRL::ComPtr<IDxcResult> shaderResult;
 		hr = dxcCompiler_->Compile(
 			&shaderSourceBuffer,
 			arguments,
@@ -716,38 +804,31 @@ namespace MagEngine {
 			includeHandler_,
 			IID_PPV_ARGS(&shaderResult));
 		// コンパイルエラーではなくdxcが起動できないと致命的な状況
-		assert(SUCCEEDED(hr));
+		if (FAILED(hr)) throw std::runtime_error("DXC Compile failed: " + std::to_string(hr));
 		//=======================================
 		// 警告・エラーがでてないか確認する
-		IDxcBlobUtf8 *shaderError = nullptr;
+		Microsoft::WRL::ComPtr<IDxcBlobUtf8> shaderError;
 		if(shaderResult->HasOutput(DXC_OUT_ERRORS)) {
 			shaderResult->GetOutput(DXC_OUT_ERRORS, IID_PPV_ARGS(&shaderError), nullptr);
 		}
-		// エラーがある場合はエラーを出力して終了
-		if(shaderError != nullptr && shaderError->GetStringLength() != 0) {
-			Log(shaderError->GetStringPointer(), Logger::LogLevel::Error);
-			if(shaderResult->HasOutput(DXC_OUT_ERRORS)) {
-				shaderResult->GetOutput(DXC_OUT_ERRORS, IID_PPV_ARGS(&shaderError), nullptr);
-			}
-
-			// HOTFIX:エラー内容をファイルに書き出す
-			WriteToFile("shaderError.txt", shaderError->GetStringPointer());
-
-			// 警告・エラーダメ絶対
-			assert(false);
+		HRESULT status = E_FAIL;
+		hr = shaderResult->GetStatus(&status);
+		if (FAILED(hr) || FAILED(status)) {
+			const std::string details = shaderError ? shaderError->GetStringPointer() : "診断情報なし";
+			throw std::runtime_error("DXC: " + WstringUtility::ConvertString(filePath) + ": " + details);
 		}
 		//=======================================
 		// Compile結果を受け取って返す
 		// コンパイル結果から実行用のバイナリ部分を取得
-		IDxcBlob *shaderBlob = nullptr;
+		Microsoft::WRL::ComPtr<IDxcBlob> shaderBlob;
 		hr = shaderResult->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(&shaderBlob), nullptr);
+		if (FAILED(hr) || !shaderBlob) {
+			throw std::runtime_error("DXC object output failed: " + WstringUtility::ConvertString(filePath));
+		}
 		// 成功したログを出す
 		Logger::Log(WstringUtility::ConvertString(std::format(L"Compile Succeeded, path:{},profile:{}", filePath, profile)), Logger::LogLevel::Success);
-		// もう使わないリソースを開放
-		shaderSource->Release();
-		shaderResult->Release();
 		// 実行用のバイナリを返却
-		return shaderBlob;
+		return shaderBlob.Detach();
 	}
 
 	///=============================================================================
@@ -801,7 +882,6 @@ namespace MagEngine {
 		resouceDesc.Dimension = D3D12_RESOURCE_DIMENSION(metadata.dimension); // Textureの次元数。普段つかているのは2次元。
 		//=======================================
 		// 2.利用するHeapの設定
-		// TODO:リソースの場所を変更する03_00_ex
 		D3D12_HEAP_PROPERTIES heapProperties{};
 		heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT; // 細かい設定を行う
 		//=======================================
@@ -816,14 +896,7 @@ namespace MagEngine {
 			IID_PPV_ARGS(&resource));
 		//========================================
 		// エラーチェック
-#ifdef _DEBUG
-		assert(SUCCEEDED(hr));
-#endif // _DEBUG
-		if(FAILED(hr)) {
-			// 深度ステンシルテクスチャの生成がうまくいかなかったので起動できない
-			Log("Failed to create depth stencil texture resource.", Logger::LogLevel::Error);
-			return nullptr;
-		}
+if (FAILED(hr)) { throw std::runtime_error("CreateTextureResource failed: " + std::to_string(hr)); }
 		//========================================
 		// 出力
 		return resource;
@@ -831,36 +904,36 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						テクスチャデータの転送
-	// NOTE:以下の手順を行う
-	// 3.CPUで書き込む用にUploadHeapnnoResourceを作成
-	// 4.3に対してCPUでデータを書き込む
-	// 5.CommandListに3を2に転送するコマンドを積む
-	// NOTE:以下の文字は属性というもの。戻り値を破棄してはならないことを示す。
-	[[nodiscard]]
-	Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCore::UploadTextureData(Microsoft::WRL::ComPtr<ID3D12Resource> texture, const DirectX::ScratchImage &mipImages) {
+	void DirectXCore::UploadTextureData(ID3D12Resource &texture, const DirectX::ScratchImage &mipImages) {
 		//=======================================
 		// 中間リソースの作成
 		std::vector<D3D12_SUBRESOURCE_DATA> subresource;
-		DirectX::PrepareUpload(device_.Get(), mipImages.GetImages(), mipImages.GetImageCount(), mipImages.GetMetadata(), subresource);
+		const HRESULT hr = DirectX::PrepareUpload(device_.Get(), mipImages.GetImages(), mipImages.GetImageCount(), mipImages.GetMetadata(), subresource);
+		if (FAILED(hr) || subresource.empty()) { throw std::runtime_error("PrepareUpload failed: " + std::to_string(hr)); }
 		// Subresourceの数を元に、コピー元となるintermediateResourceに必要なサイズを計算する
-		uint64_t intermediateSize = GetRequiredIntermediateSize(texture.Get(), 0, UINT(subresource.size()));
+		const uint64_t intermediateSize = GetRequiredIntermediateSize(&texture, 0, UINT(subresource.size()));
 		// 計算したサイズでintermediateResourceを作る
-		Microsoft::WRL::ComPtr<ID3D12Resource> intermediateResource = CreateBufferResource(intermediateSize);
+		auto intermediateResource = CreateBufferResource(intermediateSize);
+		if (!intermediateResource) {
+			throw std::runtime_error("Texture upload buffer allocation failed");
+		}
 		//=======================================
-		// データ転送をコマンドに積む
-		// interにsubreのデータを書き込み、textureに転送する
-		UpdateSubresources(commandList_.Get(), texture.Get(), intermediateResource.Get(), 0, 0, UINT(subresource.size()), subresource.data());
+		// コマンドが参照を記録する前に、完了までの所有先を確保する。
+		textureUploadBuffers_.push_back(intermediateResource);
+		if (UpdateSubresources(commandList_.Get(), &texture, intermediateResource.Get(), 0, 0, UINT(subresource.size()), subresource.data()) == 0) {
+			textureUploadBuffers_.pop_back();
+			throw std::runtime_error("Texture upload could not be recorded");
+		}
 		//=======================================
 		// 読み込み変更コマンド
 		D3D12_RESOURCE_BARRIER barrier{};
 		barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 		barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-		barrier.Transition.pResource = texture.Get();
+		barrier.Transition.pResource = &texture;
 		barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
 		barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
 		barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_GENERIC_READ;
 		commandList_->ResourceBarrier(1, &barrier);
-		return intermediateResource;
 	}
 
 	///=============================================================================
@@ -928,7 +1001,8 @@ namespace MagEngine {
 
 	///--------------------------------------------------------------
 	///                        レンダーテクスチャの生成
-	Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCore::CreateRenderTextureResource(uint32_t width, uint32_t height, DXGI_FORMAT format, const MagMath::Vector4 &clearColor, D3D12_RESOURCE_STATES initialState) {
+	Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCore::CreateRenderTextureResource(uint32_t width, uint32_t height, DXGI_FORMAT format,
+		const MagMath::Vector4 &clearColor, D3D12_RESOURCE_STATES initialState) {
 		//========================================
 		// 1.metadataを元にResouceの設定
 		D3D12_RESOURCE_DESC resouceDesc{};
@@ -962,9 +1036,8 @@ namespace MagEngine {
 			&heapProperties,	  // Heapの設定
 			D3D12_HEAP_FLAG_NONE, // Heapの特殊な設定、特になし
 			&resouceDesc,		  // Resourceの設定
-			// NOTE: 以下のResourceStateは、RenderTargetとして使うため、初期状態をD3D12_RESOURCE_STATE_RENDER_TARGETに設定
-			// TODO:また､引数で変更できたほうが便利なので、引数で受け取るようにしておくか検討
-			initialState, // 初回のResouceState。Textureは基本読むだけ
+			// NOTE: 初期状態は用途（RenderTarget か読み取り専用か）に合わせて呼び出し側が指定する。
+			initialState, // 初回のResouceState
 			&clearValue,  // Clear最適値
 			IID_PPV_ARGS(&resource));
 
@@ -1000,6 +1073,9 @@ namespace MagEngine {
 		// ========================================
 		// NOTE:RTV DescriptorはAllocatorから確保し、BackBuffer数に依存した手動計算を避ける
 		renderTextureRtvHandles_[0] = rtvAllocator_.Allocate();
+		if (!renderTextureResources_[0] || !renderTextureRtvHandles_[0].IsValid()) {
+			throw std::runtime_error("Render texture 0 allocation failed");
+		}
 		// レンダーターのビューを作成
 		device_->CreateRenderTargetView(renderTextureResources_[0].Get(), &rtvDesc_, renderTextureRtvHandles_[0].cpuHandle);
 		// assertはデバッグビルド時にのみ有効になる
@@ -1018,6 +1094,9 @@ namespace MagEngine {
 		//========================================
 		// RTVの設定
 		renderTextureRtvHandles_[1] = rtvAllocator_.Allocate();
+		if (!renderTextureResources_[1] || !renderTextureRtvHandles_[1].IsValid()) {
+			throw std::runtime_error("Render texture 1 allocation failed");
+		}
 		// レンダーターのビューを作成
 		device_->CreateRenderTargetView(renderTextureResources_[1].Get(), &rtvDesc_, renderTextureRtvHandles_[1].cpuHandle);
 		// assertはデバッグビルド時にのみ有効になる
@@ -1034,61 +1113,11 @@ namespace MagEngine {
 	///--------------------------------------------------------------
 	///                        オフスクリーン用のルートシグネチャを生成
 	void DirectXCore::CreateOffScreenRootSignature() {
-		HRESULT hr;
-
-		// ルートシグネチャの設定
-		D3D12_ROOT_SIGNATURE_DESC descriptionRootSignature{};
-		descriptionRootSignature.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-
-		// SRV の Descriptor Range
-		D3D12_DESCRIPTOR_RANGE descriptorRange[1] = {};
-		descriptorRange[0].BaseShaderRegister = 0;													 // t0: Shader Register
-		descriptorRange[0].NumDescriptors = 1;														 // 1つのSRV
-		descriptorRange[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;								 // SRV
-		descriptorRange[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND; // 自動計算
-
-		// Root Parameter: SRV (gTexture)
-		D3D12_ROOT_PARAMETER rootParameters[1] = {};
-		rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-		rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL; // Pixel Shaderで使用
-		// rootParameters[0].DescriptorTable.NumDescriptorRanges = 1; // 1つの範囲
-		// rootParameters[0].DescriptorTable.pDescriptorRanges = &descriptorRange; // SRV の範囲
-
-		rootParameters[0].DescriptorTable.pDescriptorRanges = descriptorRange;			   // Tableの中身の配列を指定
-		rootParameters[0].DescriptorTable.NumDescriptorRanges = _countof(descriptorRange); // Tableで利用する数
-
-		// Static Sampler
-		D3D12_STATIC_SAMPLER_DESC staticSamplers[1] = {};
-		staticSamplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR; // バイリニアフィルタ
-		staticSamplers[0].AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-		staticSamplers[0].AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-		staticSamplers[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-		staticSamplers[0].ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-		staticSamplers[0].MaxLOD = D3D12_FLOAT32_MAX;						// 全MipMap使用
-		staticSamplers[0].ShaderRegister = 0;								// s0: Shader Register
-		staticSamplers[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL; // Pixel Shaderで使用
-
-		// ルートシグネチャの構築
-		descriptionRootSignature.pParameters = rootParameters;				   // ルートパラメーター配列へのポインタ
-		descriptionRootSignature.NumParameters = _countof(rootParameters);	   // 配列の長さ
-		descriptionRootSignature.pStaticSamplers = staticSamplers;			   // サンプラー配列へのポインタ
-		descriptionRootSignature.NumStaticSamplers = _countof(staticSamplers); // サンプラーの数
-
-		// シリアライズしてバイナリにする
-		// D3D12SerializeRootSignatureは、ルートシグネチャをバイナリ形式に変換する関数
-		Microsoft::WRL::ComPtr<ID3DBlob> signatureBlob_ = nullptr;
-		// エラーが発生した場合のBlob
-		Microsoft::WRL::ComPtr<ID3DBlob> errorBlob_ = nullptr;
-		hr = D3D12SerializeRootSignature(&descriptionRootSignature, D3D_ROOT_SIGNATURE_VERSION_1, &signatureBlob_, &errorBlob_);
-		if(FAILED(hr)) {
-			Logger::Log(reinterpret_cast<char *>( errorBlob_->GetBufferPointer() ));
-			assert(false);
-		}
-
-		// バイナリを元に生成
-		renderTextureRootSignature_ = nullptr;
-		hr = device_->CreateRootSignature(0, signatureBlob_->GetBufferPointer(), signatureBlob_->GetBufferSize(), IID_PPV_ARGS(&renderTextureRootSignature_));
-		assert(SUCCEEDED(hr));
+		// NOTE: 0: t0 シーン画像（ピクセルシェーダー）、s0 線形サンプラー。失敗時は HRESULT 付きの例外。
+		renderTextureRootSignature_ = RootSignatureBuilder{}
+			.AddSrvTable(0, D3D12_SHADER_VISIBILITY_PIXEL)
+			.AddStaticSampler(RootSignatureBuilder::LinearSampler(D3D12_TEXTURE_ADDRESS_MODE_WRAP))
+			.Build(*device_.Get());
 	}
 
 	///--------------------------------------------------------------
@@ -1109,7 +1138,7 @@ namespace MagEngine {
 		return recipe;
 	}
 
-	void DirectXCore::CreateOffScreenPipeLine() {
+	void DirectXCore::CreateOffScreenPipeline() {
 		CreateOffScreenRootSignature();
 		// NOTE: RenderTextureやBarrier管理は既存経路に残し、PSO生成の定型処理だけBuilderへ委譲する。
 		PipelineBuilder builder(*device_.Get(), *this);

@@ -9,6 +9,7 @@
 namespace MagEngine {
 	class SpriteSetup;
 
+	/// @brief 指定の空間または画面モードに属する画像を描画する。
 	class SpriteRenderPass final : public IRenderPass {
 	public:
 		explicit SpriteRenderPass(SpriteSetup &spriteSetup);

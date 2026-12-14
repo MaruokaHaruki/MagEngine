@@ -7,16 +7,10 @@
  * \note
  *********************************************************************/
 #include "ModelManager.h"
+#include <stdexcept>
  ///=============================================================================
  ///                        namespace MagEngine
 namespace MagEngine {
-///=============================================================================
-///						インスタンス設定
-	ModelManager *ModelManager::GetInstance() {
-		static ModelManager instance;
-		return &instance;
-	}
-
 	///=============================================================================
 	///						初期化
 	void ModelManager::Initialize(DirectXCore *dxCore, TextureManager &textureManager) {
@@ -38,6 +32,7 @@ namespace MagEngine {
 
 		//========================================
 		// モデルの生成とファイル読み込み、初期化
+		if(!modelSetup_) { throw std::runtime_error("Model " + filePath + ": manager is not initialized"); }
 		std::unique_ptr<Model> model = std::make_unique<Model>();
 		model->Initialize(modelSetup_.get(), "resources/model", filePath);
 

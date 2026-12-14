@@ -57,7 +57,17 @@ jobs:
       - name: Upload Debug Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: MagEngine-Debug
+          name: Game-Debug
           path: |
-            **/x64/Debug/
-            !**/*.pdb
+            ${{ github.workspace }}/../Generated/Debug/
+            !${{ github.workspace }}/../Generated/Debug/**/*.pdb
+            !${{ github.workspace }}/../Generated/Debug/.magengine-runtime-assets
+          if-no-files-found: error
+
+      # 制作回帰。GPU のないランナーでは WARP で動く。成果物の収集後に回し、回帰用 EXE を成果物に混ぜない
+      - name: Production Regression
+        run: |
+          ./tools/Run-ProductionRegression.ps1 `
+            -Configuration $env:CONFIGURATION `
+            -TimeoutSeconds 300 `
+            -MSBuildArgument "/p:PlatformToolset=$env:TOOLSET", "/p:WindowsTargetPlatformVersion=$env:WINDOWS_SDK_VERSION"

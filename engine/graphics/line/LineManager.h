@@ -24,6 +24,7 @@ namespace MagEngine {
 ///						ラインマネージャ
 	class LineManager {
 	public:
+		/// @brief 線描画の登録数、実行回数、頂点数を検証するために集計する。
 		struct Diagnostics {
 			bool hudUpdateCalled = false;
 			bool lockOnHudUpdateCalled = false;
@@ -70,6 +71,9 @@ namespace MagEngine {
 
 		/// @brief 要求時だけLine診断を出力する
 		void ReportDiagnostics() const;
+
+		/// @brief 所有する LineSetup。LineManager の寿命まで有効（シェーダー再読込で PSO を作り直すため）
+		LineSetup &GetLineSetup() { return *lineSetup_; }
 
 		/// @brief ラインのクリア
 		void ClearLines();

@@ -1,5 +1,5 @@
 #include "Input.h"
-#include "ImguiSetup.h"
+#include "ImGuiSetup.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -16,9 +16,35 @@ namespace MagEngine {
 
 	///=============================================================================
 	///						インスタンスの取得
-	Input *Input::GetInstance() {
-		static Input instance;
-		return &instance;
+	void Input::SetApplicationViewport(std::optional<EditorViewportInputState> state) {
+		const bool wasAllowed = applicationViewport_ && applicationViewport_->allowInput;
+		suppressViewportTriggers_ = state && state->allowInput && !wasAllowed;
+		applicationViewport_ = std::move(state);
+	}
+
+	///=============================================================================
+	/// ゲームtickへ押下を一度だけ渡す
+	void Input::CaptureSimulationInput() {
+		if (!IsApplicationInputEnabled() || suppressViewportTriggers_) {
+			EndSimulationTick();
+			return;
+		}
+		for (int key = 0; key < 256; ++key) {
+			if (TriggerKey(key)) { simulationKeys_.set(key); }
+		}
+		for (int button = 0; button < 3; ++button) {
+			if (TriggerMouseButton(button)) { simulationMouse_.set(button); }
+		}
+		if (controllerConnected_) {
+			simulationButtons_ |= static_cast<WORD>(controllerState_.Gamepad.wButtons & ~controllerStatePrev_.Gamepad.wButtons);
+		}
+	}
+
+	void Input::EndSimulationTick() {
+		simulationTick_ = false;
+		simulationKeys_.reset();
+		simulationMouse_.reset();
+		simulationButtons_ = 0;
 	}
 
 	///=============================================================================
@@ -78,6 +104,7 @@ namespace MagEngine {
 	///=============================================================================
 	///						更新
 	void Input::Update() {
+		suppressViewportTriggers_ = false;
 		//========================================
 		// マウスの状態を更新
 		mousePosPrev_ = mousePos_;
@@ -129,6 +156,11 @@ namespace MagEngine {
 	///=============================================================================
 	///						マウスの移動量を取得
 	MagMath::Vector2 Input::GetMouseMove() const {
+		if (!IsApplicationInputEnabled()) { return {}; }
+		if (applicationViewport_ && !uiInputRead_) {
+			const MagMath::Vector2 delta{static_cast<float>(mousePos_.x - mousePosPrev_.x), static_cast<float>(mousePos_.y - mousePosPrev_.y)};
+			return MapViewportDelta(delta, *applicationViewport_);
+		}
 		return MagMath::Vector2(
 			static_cast<float>( mousePos_.x - mousePosPrev_.x ),
 			static_cast<float>( mousePos_.y - mousePosPrev_.y ));
@@ -137,6 +169,8 @@ namespace MagEngine {
 	///=============================================================================
 	///						ウィンドウの中心からのマウスの位置を取得
 	MagMath::Vector2 Input::GetMousePosFromWindowCenter() const {
+		if (!IsApplicationInputEnabled()) { return {}; }
+		if (applicationViewport_ && !uiInputRead_) { return MapViewportPosition({static_cast<float>(mousePos_.x), static_cast<float>(mousePos_.y)}, *applicationViewport_); }
 		RECT rect;
 		GetClientRect(hwnd_, &rect);
 		float centerX = ( rect.right - rect.left ) / 2.0f;
@@ -150,12 +184,14 @@ namespace MagEngine {
 	///=============================================================================
 	///						マウスホイールの移動量を取得
 	float Input::GetMouseWheel() const {
+		if (!IsApplicationInputEnabled()) { return 0; }
 		return mouseWheel_ * 16.0f;
 	}
 
 	///=============================================================================
 	///						マウスのボタンの押下をチェック
 	bool Input::PushMouseButton(int buttonNumber) const {
+		if (!IsApplicationInputEnabled()) { return false; }
 		if(buttonNumber < 0 || buttonNumber >= 3) {
 			return false;
 		}
@@ -165,9 +201,12 @@ namespace MagEngine {
 	///=============================================================================
 	///						マウスのボタンのトリガーチェック
 	bool Input::TriggerMouseButton(int buttonNumber) const {
+		if (suppressViewportTriggers_ && !uiInputRead_) { return false; }
+		if (!IsApplicationInputEnabled()) { return false; }
 		if(buttonNumber < 0 || buttonNumber >= 3) {
 			return false;
 		}
+		if (simulationTick_ && !uiInputRead_) { return simulationMouse_.test(buttonNumber); }
 		return mouseButtons_[buttonNumber] && !mouseButtonsPrev_[buttonNumber];
 	}
 
@@ -176,12 +215,16 @@ namespace MagEngine {
 	///--------------------------------------------------------------
 	///						 キーの押下をチェック
 	bool Input::PushKey(int keyCode) const {
+		if (!IsApplicationInputEnabled() || keyCode < 0 || keyCode >= 256) { return false; }
 		return ( keyState_[keyCode] & 0x80 ) != 0;
 	}
 
 	///--------------------------------------------------------------
 	///						 キーのトリガーチェック
 	bool Input::TriggerKey(int keyCode) const {
+		if (suppressViewportTriggers_ && !uiInputRead_) { return false; }
+		if (!IsApplicationInputEnabled() || keyCode < 0 || keyCode >= 256) { return false; }
+		if (simulationTick_ && !uiInputRead_) { return simulationKeys_.test(keyCode); }
 		return ( ( keyState_[keyCode] & 0x80 ) != 0 ) && ( ( keyStatePrev_[keyCode] & 0x80 ) == 0 );
 	}
 
@@ -195,7 +238,7 @@ namespace MagEngine {
 	///--------------------------------------------------------------
 	///						 ボタンの押下をチェック
 	bool Input::PushButton(WORD button) const {
-		if(!controllerConnected_) {
+		if(!IsApplicationInputEnabled() || !controllerConnected_) {
 			return false;
 		}
 		return ( controllerState_.Gamepad.wButtons & button ) != 0;
@@ -204,16 +247,18 @@ namespace MagEngine {
 	///--------------------------------------------------------------
 	///						 ボタンのトリガーチェック
 	bool Input::TriggerButton(WORD button) const {
-		if(!controllerConnected_) {
+		if (suppressViewportTriggers_ && !uiInputRead_) { return false; }
+		if(!IsApplicationInputEnabled() || !controllerConnected_) {
 			return false;
 		}
+		if (simulationTick_ && !uiInputRead_) { return (simulationButtons_ & button) != 0; }
 		return ( ( controllerState_.Gamepad.wButtons & button ) != 0 ) && ( ( controllerStatePrev_.Gamepad.wButtons & button ) == 0 );
 	}
 
 	///--------------------------------------------------------------
 	///						 左トリガーの値を取得
 	float Input::GetLeftTrigger() const {
-		if(!controllerConnected_) {
+		if(!IsApplicationInputEnabled() || !controllerConnected_) {
 			return 0.0f;
 		}
 		return controllerState_.Gamepad.bLeftTrigger / 255.0f;
@@ -222,7 +267,7 @@ namespace MagEngine {
 	///--------------------------------------------------------------
 	///						 右トリガーの値を取得
 	float Input::GetRightTrigger() const {
-		if(!controllerConnected_) {
+		if(!IsApplicationInputEnabled() || !controllerConnected_) {
 			return 0.0f;
 		}
 		return controllerState_.Gamepad.bRightTrigger / 255.0f;
@@ -231,7 +276,7 @@ namespace MagEngine {
 	///--------------------------------------------------------------
 	///						 左スティックのX軸の値を取得
 	float Input::GetLeftStickX() const {
-		if(!controllerConnected_) {
+		if(!IsApplicationInputEnabled() || !controllerConnected_) {
 			return 0.0f;
 		}
 		float value = static_cast<float>( controllerState_.Gamepad.sThumbLX ) / 32767.0f;
@@ -241,7 +286,7 @@ namespace MagEngine {
 	///--------------------------------------------------------------
 	///						 左スティックのY軸の値を取得
 	float Input::GetLeftStickY() const {
-		if(!controllerConnected_) {
+		if(!IsApplicationInputEnabled() || !controllerConnected_) {
 			return 0.0f;
 		}
 		float value = static_cast<float>( controllerState_.Gamepad.sThumbLY ) / 32767.0f;
@@ -251,7 +296,7 @@ namespace MagEngine {
 	///--------------------------------------------------------------
 	///						 右スティックのX軸の値を取得
 	float Input::GetRightStickX() const {
-		if(!controllerConnected_) {
+		if(!IsApplicationInputEnabled() || !controllerConnected_) {
 			return 0.0f;
 		}
 		float value = static_cast<float>( controllerState_.Gamepad.sThumbRX ) / 32767.0f;
@@ -261,7 +306,7 @@ namespace MagEngine {
 	///--------------------------------------------------------------
 	///						 右スティックのY軸の値を取得
 	float Input::GetRightStickY() const {
-		if(!controllerConnected_) {
+		if(!IsApplicationInputEnabled() || !controllerConnected_) {
 			return 0.0f;
 		}
 		float value = static_cast<float>( controllerState_.Gamepad.sThumbRY ) / 32767.0f;

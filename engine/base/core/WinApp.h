@@ -7,9 +7,11 @@
  * \note   ウィンドウズAPIを管理し、ウィンドウ作成・破棄を行う
  *********************************************************************/
 #pragma once
+#include <functional>
 #include <cstdint>
 #include <string>
 #include <windows.h>
+#include "WindowSurfaceState.h"
 
  ///=============================================================================
  ///                        namespace MagEngine
@@ -42,21 +44,29 @@ namespace MagEngine {
 
 		/// @brief CloseWindow ウィンドウの破棄
 		void CloseWindow();
+		/// @brief falseを返す間は閉じる操作を保留。所有者は解除まで存続すること
+		void SetCloseRequestHandler(std::function<bool()> handler) { closeRequestHandler_ = std::move(handler); }
+		/// @brief マウスホイールの回転量（WHEEL_DELTA 単位）を受け取る処理を設定する。未設定なら捨てる
+		void SetMouseWheelHandler(std::function<void(short)> handler) { mouseWheelHandler_ = std::move(handler); }
 
 		///--------------------------------------------------------------
 		///                        Getter
 
 		/// @brief GetWindowWidth 	ウィンドウ横幅取得
 		/// @return 				ウィンドウ横幅
-		static constexpr int32_t GetWindowWidth() {
-			return kWindowWidth_;
+		int32_t GetWindowWidth() const {
+			return static_cast<int32_t>(surfaceState_.Requested().width);
 		}
 
 		/// @brief GetWindowHeight 	ウィンドウ縦幅取得
 		/// @return 				ウィンドウ縦幅
-		static constexpr int32_t GetWindowHeight() {
-			return kWindowHeight_;
+		int32_t GetWindowHeight() const {
+			return static_cast<int32_t>(surfaceState_.Requested().height);
 		}
+		/// @brief GPU更新成功時に所有者がCommitする要求状態
+		WindowSurfaceState &GetSurfaceState() { return surfaceState_; }
+		/// @brief Windowsから得たDPI倍率（96dpiを1とする）
+		float GetDpiScale() const { return dpiScale_; }
 
 		/// @brief GetWindowClass 	ウィンドウクラス取得
 		/// @return 				ウィンドウクラス
@@ -109,5 +119,9 @@ namespace MagEngine {
 		//========================================
 		// ウィンドウハンドル
 		HWND hwnd_{};
+		WindowSurfaceState surfaceState_;
+		float dpiScale_ = 1;
+		std::function<bool()> closeRequestHandler_;
+		std::function<void(short)> mouseWheelHandler_;
 	};
 }

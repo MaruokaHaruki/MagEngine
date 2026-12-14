@@ -9,6 +9,7 @@
 namespace MagEngine {
 	class ParticleSetup;
 
+	/// @brief 当該フレームに登録された粒子のインスタンス描画を実行する。
 	class ParticleRenderPass final : public IRenderPass {
 	public:
 		explicit ParticleRenderPass(ParticleSetup &particleSetup);

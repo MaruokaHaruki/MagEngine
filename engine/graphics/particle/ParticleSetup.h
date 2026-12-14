@@ -15,6 +15,7 @@
  ///                        namespace MagEngine
 namespace MagEngine {
 	class TextureManager;
+	/// @brief 粒子のインスタンス描画に共通のパイプラインを管理する。
 	class ParticleSetup {
 		///--------------------------------------------------------------
 		///						 メンバ関数
@@ -29,6 +30,10 @@ namespace MagEngine {
 		 * \brief  CommonDrawSetup 共通描画設定
 		 */
 		void CommonDrawSetup();
+
+		/// @brief シェーダーを再コンパイルして PSO を作り直す（Debug の「シェーダー再読込」用）
+		/// @note GPU 待機後に呼ぶ。作成に失敗した PSO は差し替えず、例外で理由を返す。
+		void ReloadPipeline() { CreateGraphicsPipeline(); }
 
 		///--------------------------------------------------------------
 		///						 静的メンバ関数

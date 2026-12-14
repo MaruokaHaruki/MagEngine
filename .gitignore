@@ -1,6 +1,7 @@
 # Visual Studio
 .vs/
 .vscode/
+.idea/
 *.rsuser
 *.user
 *.suo
@@ -28,6 +29,9 @@ ipch/
 
 # Build outputs
 generated/
+!/application/scene/generated/
+!/application/scene/generated/*.cpp
+/.magengine/
 [Bb]in/
 [Oo]bj/
 [Bb]uild/
@@ -84,6 +88,7 @@ desktop.ini
 
 # Temporary files
 *.tmp
+*.json.*.tmp.*.recovery/
 *.temp
 *~
 ~$*

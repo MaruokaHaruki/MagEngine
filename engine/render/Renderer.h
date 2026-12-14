@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <functional>
 #include <string_view>
 #include <vector>
 
@@ -39,6 +40,8 @@ namespace MagEngine {
 		HudLine,
 		Text,
 		PostEffect,
+		/// 作品専用のパスは FirstCustom 以降の値を使う（static_cast<RenderPassId>(static_cast<uint8_t>(RenderPassId::FirstCustom) + n)）。
+		FirstCustom = 64,
 	};
 
 	enum class RenderPhase : uint8_t {
@@ -48,6 +51,7 @@ namespace MagEngine {
 		PostProcess,
 	};
 
+	/// @brief レンダラーが所有するパスと、その実行位置および論理リソースの使用条件。
 	struct RenderPassEntry {
 		RenderPassId id;
 		RenderPhase phase;
@@ -60,14 +64,25 @@ namespace MagEngine {
 	std::string_view ToString(RenderPassId passId);
 	std::string_view ToString(RenderPhase phase);
 
+	/// @brief 描画フェーズごとのパス実行とフレーム内のリソース遷移を管理する。
 	class Renderer {
 	public:
-		void Initialize(SkyboxSetup &skyboxSetup, Object3dSetup &object3dSetup, CloudSetup &cloudSetup, TrailEffectSetup &trailEffectSetup, SpriteSetup &spriteSetup, ParticleSetup &particleSetup, LineManager &lineManager, DirectXCore &dxCore, PostEffectManager &postEffectManager, TextureManager &textureManager);
+		/// @param addPasses 組み込みパスの後、依存関係の構築前に呼ぶ。作品専用のパスを AddPass で足す。空なら何もしない
+		void Initialize(SkyboxSetup &skyboxSetup, Object3dSetup &object3dSetup, CloudSetup &cloudSetup, TrailEffectSetup &trailEffectSetup,
+			SpriteSetup &spriteSetup, ParticleSetup &particleSetup, LineManager &lineManager, DirectXCore &dxCore,
+			PostEffectManager &postEffectManager, TextureManager &textureManager, const std::function<void(Renderer &)> &addPasses = {});
 		void BeginFrameBarrierRecording();
 		void ValidateFrameBarriers() const;
 		void ReportSmokeTestDiagnostics() const;
 		void ExecutePhase(RenderPhase phase, RenderContext &renderContext, const RenderWorld &renderWorld);
+		/// @brief パスを登録する。ID の重複、同じフェーズ・順序の重複、資源の重複宣言、空のパスは std::invalid_argument
+		/// @note Initialize の addPasses の中で呼ぶ。依存関係は Initialize の最後に一度だけ構築する。
 		void AddPass(RenderPassEntry entry);
+		/// @brief 実行順（フェーズ・順序）に並んだ登録済みパス。Renderer の寿命まで有効
+		const std::vector<RenderPassEntry> &GetPasses() const { return renderPasses_; }
+		/// @brief 確認用にパスの実行を切り替える（Debug の描画パス確認パネル用）
+		/// @return 未登録の ID、または PostProcess のパス（BackBuffer への遷移と合成を担うため止められない）なら false
+		bool SetPassEnabled(RenderPassId id, bool enabled);
 		const RenderGraph &GetRenderGraph() const {
 			return renderGraph_;
 		}

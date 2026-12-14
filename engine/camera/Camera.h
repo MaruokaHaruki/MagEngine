@@ -102,12 +102,12 @@ namespace MagEngine {
 		 * \brief  SetFovY FovYの設定
 		 * \param  FovY
 		 */
-		void SetFovY(float fovY) { horizontalFieldOfView_ = fovY; }
+		void SetFovY(float fovY) { verticalFov_ = fovY; }
 		/*
 		 * \brief  GetFovY FovYの取得
 		 * \return FovY
 		 */
-		float GetFovY() const { return horizontalFieldOfView_; }
+		float GetFovY() const { return verticalFov_; }
 
 		/**----------------------------------------------------------------------------
 		 * \brief  SetNearClip ニアクリップの設定
@@ -160,7 +160,7 @@ namespace MagEngine {
 		// プロジェクション行列関連データ
 		MagMath::Matrix4x4 projectionMatrix_;
 		// 水平視野角(FOV)
-		float horizontalFieldOfView_;
+		float verticalFov_;
 		// アスペクト比
 		float aspectRatio_;
 		// ニアクリップ

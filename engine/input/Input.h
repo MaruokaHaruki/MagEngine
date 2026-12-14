@@ -1,4 +1,5 @@
 #pragma once
+#include <bitset>
 #include <windows.h>
 #include <Xinput.h>
 #include <dinput.h>
@@ -6,6 +7,7 @@
 #pragma comment(lib, "dinput8.lib")
 #pragma comment(lib, "dxguid.lib")
 #include "MagMath.h"
+#include "engine/editor/EditorViewportMath.h"
 #include "memory"
 #include <wrl/client.h>
 using Microsoft::WRL::ComPtr;
@@ -20,11 +22,11 @@ namespace MagEngine {
 		///=============================================================================
 		///						メンバ関数
 	public:
-		/**----------------------------------------------------------------------------
-		* \brief  GetInstance インスタンスの取得
-		* \return
-		*/
-		static Input *GetInstance();
+		// 所有者は MagFramework。WinApp のホイール通知より長く生きる
+		Input() = default;
+		~Input();
+		Input(const Input &) = delete;
+		Input &operator=(const Input &) = delete;
 
 		/**----------------------------------------------------------------------------
 		* \brief  Initialize 初期化
@@ -37,6 +39,16 @@ namespace MagEngine {
 		* \brief  Update 更新
 		*/
 		void Update();
+		/// @brief フレームの押下を次のゲームtickまで保持する。
+		void CaptureSimulationInput();
+		void BeginSimulationTick() { simulationTick_ = true; }
+		void EndSimulationTick();
+		/// @brief ゲーム向け読取の許可。falseでもOS状態の取得とImGui入力は維持する
+		void SetApplicationInputEnabled(bool enabled) { applicationInputEnabled_ = enabled; }
+		/// @brief UI描画後、ゲーム更新前に1回設定。nulloptなら従来のウィンドウ基準へ戻る
+		void SetApplicationViewport(std::optional<EditorViewportInputState> state);
+		/// @brief UIコールバックの間だけ、生の取得済み入力を診断へ渡す
+		void SetUiInputReadEnabled(bool enabled) { uiInputRead_ = enabled; }
 
 		///--------------------------------------------------------------
 		///						 マウス系
@@ -214,13 +226,6 @@ namespace MagEngine {
 		*/
 		void ImGuiDraw();
 
-	private:
-		// シングルトンパターンのため、コンストラクタとデストラクタを非公開にする
-		Input() = default;
-		~Input();
-		Input(const Input &) = delete;
-		Input &operator=(const Input &) = delete;
-
 		///=============================================================================
 		///						メンバ変数
 	private:
@@ -253,5 +258,15 @@ namespace MagEngine {
 		//========================================
 		// デッドゾーン
 		float stickDeadZone_ = 0.2f;
+		bool applicationInputEnabled_ = true;
+		bool IsApplicationInputEnabled() const { return uiInputRead_ || (applicationInputEnabled_ && (!applicationViewport_ || applicationViewport_->allowInput)); }
+		bool uiInputRead_ = false;
+		std::optional<EditorViewportInputState> applicationViewport_;
+		bool suppressViewportTriggers_ = false;
+		bool simulationTick_ = false;
+		std::bitset<256> simulationKeys_;
+		std::bitset<3> simulationMouse_;
+		WORD simulationButtons_ = 0;
+		friend struct EditorInputTests; // デバイス取得後の境界状態をCPUで直接検証する
 	};
 }

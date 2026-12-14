@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cassert>
 #include <format>
+#include <stdexcept>
 #include <tuple>
 
 namespace MagEngine {
@@ -85,8 +86,11 @@ namespace MagEngine {
 			return "Text";
 		case RenderPassId::PostEffect:
 			return "PostEffect";
+		case RenderPassId::FirstCustom:
+			break;
 		}
-		return "Unknown";
+		// NOTE: 作品専用のパスは個別の名前を持たないため、範囲で区別する。
+		return passId >= RenderPassId::FirstCustom ? "Custom" : "Unknown";
 	}
 
 	std::string_view ToString(RenderPhase phase) {
@@ -103,7 +107,9 @@ namespace MagEngine {
 		return "Unknown";
 	}
 
-	void Renderer::Initialize(SkyboxSetup &skyboxSetup, Object3dSetup &object3dSetup, CloudSetup &cloudSetup, TrailEffectSetup &trailEffectSetup, SpriteSetup &spriteSetup, ParticleSetup &particleSetup, LineManager &lineManager, DirectXCore &dxCore, PostEffectManager &postEffectManager, TextureManager &textureManager) {
+	void Renderer::Initialize(SkyboxSetup &skyboxSetup, Object3dSetup &object3dSetup, CloudSetup &cloudSetup, TrailEffectSetup &trailEffectSetup,
+		SpriteSetup &spriteSetup, ParticleSetup &particleSetup, LineManager &lineManager, DirectXCore &dxCore,
+		PostEffectManager &postEffectManager, TextureManager &textureManager, const std::function<void(Renderer &)> &addPasses) {
 		renderPasses_.clear();
 		renderTransitionExecutor_.reset();
 		renderGraph_ = RenderGraph{};
@@ -214,6 +220,7 @@ namespace MagEngine {
 				{RenderResourceId::PresentColor, RenderResourceAccess::Write, RenderResourceState::RenderTarget},
 			},
 			std::make_unique<PostEffectRenderPass>(dxCore, postEffectManager, textureManager)});
+		if (addPasses) { addPasses(*this); }
 		SortPasses();
 		renderGraph_.Build(renderPasses_);
 		renderGraph_.Validate(renderPasses_);
@@ -328,26 +335,40 @@ namespace MagEngine {
 	}
 
 	void Renderer::AddPass(RenderPassEntry entry) {
-		assert(entry.pass && "RenderPassEntry::pass must not be null.");
+		// NOTE: 作品側からも呼ぶ公開 API のため、Release でも不正な登録を止める。
+		const auto reject = [&](const char *reason) {
+			throw std::invalid_argument(std::format("Renderer::AddPass ({}): {}", ToString(entry.id), reason));
+		};
+		if(!entry.pass) { reject("RenderPassEntry::pass must not be null"); }
 
 		const bool duplicatedId = std::any_of(renderPasses_.begin(), renderPasses_.end(), [&](const RenderPassEntry &registered) {
 			return registered.id == entry.id;
 		});
-		assert(!duplicatedId && "RenderPassId must be unique.");
+		if(duplicatedId) { reject("RenderPassId must be unique"); }
 
 		const bool duplicatedPhaseOrder = std::any_of(renderPasses_.begin(), renderPasses_.end(), [&](const RenderPassEntry &registered) {
 			return registered.phase == entry.phase && registered.order == entry.order;
 		});
-		assert(!duplicatedPhaseOrder && "RenderPass phase/order pair must be unique.");
+		if(duplicatedPhaseOrder) { reject("RenderPass phase/order pair must be unique"); }
 
 		for(size_t i = 0; i < entry.resourceUsages.size(); ++i) {
 			for(size_t j = i + 1; j < entry.resourceUsages.size(); ++j) {
-				assert(entry.resourceUsages[i].resource != entry.resourceUsages[j].resource &&
-					   "RenderPassEntry must not declare duplicated resource usages.");
+				if(entry.resourceUsages[i].resource == entry.resourceUsages[j].resource) {
+					reject("RenderPassEntry must not declare duplicated resource usages");
+				}
 			}
 		}
 
 		renderPasses_.push_back(std::move(entry));
+	}
+
+	bool Renderer::SetPassEnabled(RenderPassId id, bool enabled) {
+		const auto found = std::find_if(renderPasses_.begin(), renderPasses_.end(), [&](const RenderPassEntry &entry) {
+			return entry.id == id;
+		});
+		if(found == renderPasses_.end() || found->phase == RenderPhase::PostProcess) { return false; }
+		found->enabled = enabled;
+		return true;
 	}
 
 	void Renderer::SortPasses() {

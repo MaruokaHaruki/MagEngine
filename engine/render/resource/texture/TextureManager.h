@@ -25,7 +25,6 @@ namespace MagEngine {
 	struct TextureData {
 		DirectX::TexMetadata metadata{};
 		Microsoft::WRL::ComPtr<ID3D12Resource> resource;
-		Microsoft::WRL::ComPtr<ID3D12Resource> interMediateResource;
 		DescriptorHandle srvHandle{};
 	};
 
@@ -46,7 +45,7 @@ namespace MagEngine {
 		/// @param srvSetup SrvSetupポインタ
 		void Initialize(DirectXCore *dxManager, const std::string &textureDirectoryPath, SrvSetup *srvSetup);
 
-		/// @brief LoadTexture テクスチャファイルの読み込み
+		/// @brief 描画スレッドで読み込む。失敗時は例外を返し、再試行できる。
 		/// @param filePath ファイルパス
 		void LoadTexture(const std::string &filePath);
 
@@ -75,8 +74,12 @@ namespace MagEngine {
 
 		/// @brief CreateRenderTextureMetaData レンダーテクスチャのメタデータを生成
 		void CreateRenderTextureMetaData();
+		/// @brief GPU完了待ち後、既存SRVと描画画像の寸法だけを更新する
+		void RefreshRenderTextureViews();
 
 	private:
+		const TextureData &RequireTexture(const std::string &filePath) const;
+
 		//========================================
 		// DirectXCoreポインタ
 		DirectXCore *dxCore_ = nullptr;

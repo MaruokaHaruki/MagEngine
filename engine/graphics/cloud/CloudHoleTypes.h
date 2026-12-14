@@ -62,8 +62,7 @@ namespace MagEngine {
 		Count
 	};
 
-	using CloudBulletHoleShape = CloudHoleShape;
-
+	
 	enum class CloudHoleShapeCategory : uint32_t {
 		Basic = 0,
 		Polygon,
@@ -80,6 +79,7 @@ namespace MagEngine {
 		CloudHoleFlag_Onion = 1u << 1,
 	};
 
+	/// @brief 雲に開ける穴の形状と時間変化を保持する。寿命の単位は秒。
 	struct CloudHoleData {
 		MagMath::Vector3 position{0.0f, 0.0f, 0.0f};
 		float startRadius = 1.5f;

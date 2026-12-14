@@ -1,47 +1,16 @@
 # MagEngine
 
-## 概要
-DirectX 12を用いた自作ゲームエンジンです。
+DirectX 12 と C++20 のゲーム制作環境です。
 
-## 主な実装
-- RenderPass / RenderWorld
-- RenderGraphによるResource Usage検証
-- Transition Planと限定的Barrier自動発行
-- PipelineRecipe + PipelineBuilder
-- PostEffect Ping-Pong管理
-- Sprite / Particle / Object3D / Skybox / Cloud / Trail描画
+開発の到達点と着手順は [現在の制作目標](docs/README.md) を参照してください。
 
-## 動作環境
-- Windows 10 / 11
-- Visual Studio 2022以降
-- Desktop development with C++
-- Windows SDK
-- DirectX 12対応GPU
+Visual Studio で `MagEngine.sln` を開き、`Debug | x64` を選んで F5 を押すと制作画面が開きます。既定シーンは `resources/config/scenes/scene.json` です。Release は配布された既定シーンを制作UIなしで実行します。
 
-## フォルダ構成
-- `application/`: この作品固有のゲームロジック
-- `engine/base/`: DirectX 12初期化、Window、フレームワーク、EngineContext
-- `engine/render/`: Renderer、RenderGraph、RenderPass、Pipeline、PostEffect、描画Resource管理
-- `engine/graphics/`: Sprite、Particle、Object3D、Skybox、Cloud、Trail、Lineなどの描画機能
-- `engine/math/`: Vector、Matrix、Transform、数学関数
-- `engine/input/`: Keyboard、Mouse、GamePad入力
-- `engine/audio/`: 音声再生、音声管理
-- `engine/integration/`: Windows APIや外部機能との連携処理
-- `scene/`: Scene遷移、Scene基底、各Scene実装
-- `resources/`: 実行時に必要なShader、DDS Texture、Model、Config、Font
-- `resources/tools/`: フォントアトラス・DDS変換用の開発ツール。実行時には不要
-- `tests/`: RenderGraph / PipelineRecipeなどのCPU検証コード
-- `docs/`: 設計資料、分析レポート、使用ガイド
-- `externals/`: DirectXTex、imgui、assimpヘッダなどの外部依存
+- `engine/` はエンジン本体
+- `application/` は起動処理とエディターの接続
+- `resources/` は実行用資産と再利用できる素材
+- `externals/` は ImGui、DirectXTex、Assimp などの依存ライブラリ
 
-## ビルド手順
-1. `MagEngine.sln`をVisual Studioで開く
-2. Configurationを`Debug`、Platformを`x64`に設定
-3. Build Solutionを実行
-4. 実行プロジェクトを起動
+ビルドすると `../Generated/<構成>/MagEngine.exe` と実行用資産が作られます。中間ファイルは `../Generated/Intermediate/<プラットフォーム>/<構成>/` に出力されます。Debug は通常の出力構成なら直接起動でも制作元を使います。別の制作ルートは `--editor --project <制作ルートの絶対パス>`、別の実行シーンは `--scene <制作ルートからの相対パス>` で指定できます。
 
-## 注意
-- ShaderとResourceは実行時に相対パス（例: `resources/shader/...`）で参照されます。
-- `resources/texture/source/` と `resources/sound/` はローカル管理です。公開リポジトリで動作させるための最小構成には含めません。
-- 初回ビルド時にShaderやResourceの相対パスが正しく解決されることを確認してください。
-- ビルド生成物は`generated/`および各構成別出力フォルダに生成されるため、提出物には含めていません。
+シーンを保存するか制作ルート内のシーンを開くと、専用の C++ ソースが `application/scene/generated/` に作られます。ファイルメニューの「シーンの C++ を開く」から `OnEnter` と `OnUpdate` を編集できます。再ビルド後はエディターの Play と通常実行が保存パスから対応するクラスを選びます。ファイルメニューの「このシーンを削除」は JSON と専用ソースを `.magengine/DeletedScenes/` に退避します。

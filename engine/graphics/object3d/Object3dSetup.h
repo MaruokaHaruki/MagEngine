@@ -16,6 +16,8 @@ namespace MagEngine {
 ///=============================================================================
 ///						クラス
 	class LightManager;
+	class ModelManager;
+	/// @brief 3Dモデルで共有するルートシグネチャと描画パイプラインを管理する。
 	class Object3dSetup {
 		///--------------------------------------------------------------
 		///						 メンバ関数
@@ -27,6 +29,10 @@ namespace MagEngine {
 	/// @brief 共通描画設定
 	/// COMMENT: GPU の描画状態切り替えを最小化。複数オブジェクトの連続描画効率を向上
 	void CommonDrawSetup();
+
+		/// @brief シェーダーを再コンパイルして PSO を作り直す（Debug の「シェーダー再読込」用）
+		/// @note GPU 待機後に呼ぶ。作成に失敗した PSO は差し替えず、例外で理由を返す。
+		void ReloadPipeline() { CreateGraphicsPipeline(); }
 
 		///--------------------------------------------------------------
 		///						 静的メンバ関数
@@ -77,6 +83,17 @@ namespace MagEngine {
 			return lightManager_;
 		}
 
+		/// @brief Object3d::SetModel がモデルを探す先を設定する
+		/// @param modelManager 非所有。Framework 所有で、この Setup より長く生きる
+		void SetModelManager(ModelManager *modelManager) {
+			modelManager_ = modelManager;
+		}
+
+		/// @brief モデルの検索先。未設定なら nullptr
+		ModelManager *GetModelManager() const {
+			return modelManager_;
+		}
+
 		///--------------------------------------------------------------
 		///							メンバ変数
 	private:
@@ -89,6 +106,7 @@ namespace MagEngine {
 		// LightManagerポインタ
 		/// COMMENT: ライティング情報を複数オブジェクトで共有（バッチ処理最適化）
 		LightManager *lightManager_ = nullptr;
+		ModelManager *modelManager_ = nullptr; // 非所有。Framework 所有
 
 		//========================================
 		// RootSignature

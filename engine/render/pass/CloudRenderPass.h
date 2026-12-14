@@ -9,6 +9,7 @@
 namespace MagEngine {
 	class CloudSetup;
 
+	/// @brief 登録された雲を描画フェーズ内で描く。
 	class CloudRenderPass final : public IRenderPass {
 	public:
 		explicit CloudRenderPass(CloudSetup &cloudSetup);

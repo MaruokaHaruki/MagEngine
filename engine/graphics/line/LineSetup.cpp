@@ -7,6 +7,7 @@
  * \note
  *********************************************************************/
 #include "LineSetup.h"
+#include "RootSignatureBuilder.h"
 #include "engine/render/pipeline/PipelineBuilder.h"
 ///=============================================================================
 ///                        namespace MagEngine
@@ -42,36 +43,11 @@ namespace MagEngine {
 	///=============================================================================
 	///						ルートシグネチャーの作成
 	void LineSetup::CreateRootSignature() {
-		// ルートパラメータの設定
-		D3D12_ROOT_PARAMETER rootParameters[1] = {};
-
-		// 定数バッファ（TransformationMatrix）の設定（b0、頂点シェーダーで使用）
-		rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
-		rootParameters[0].Descriptor.ShaderRegister = 0; // b0
-		rootParameters[0].Descriptor.RegisterSpace = 0;
-
-		// ルートシグネチャの設定
-		D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc = {};
-		rootSignatureDesc.NumParameters = _countof(rootParameters);
-		rootSignatureDesc.pParameters = rootParameters;
-		rootSignatureDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-
-		// シリアライズとルートシグネチャの作成
-		Microsoft::WRL::ComPtr<ID3DBlob> signatureBlob = nullptr;
-		Microsoft::WRL::ComPtr<ID3DBlob> errorBlob = nullptr;
-		HRESULT hr = D3D12SerializeRootSignature(&rootSignatureDesc,
-												 D3D_ROOT_SIGNATURE_VERSION_1, &signatureBlob, &errorBlob);
-		if (FAILED(hr)) {
-			throw std::runtime_error(reinterpret_cast<char *>(errorBlob->GetBufferPointer()));
-		}
-
-		hr = dxCore_->GetDevice()->CreateRootSignature(0, signatureBlob->GetBufferPointer(),
-													   signatureBlob->GetBufferSize(), IID_PPV_ARGS(&rootSignature_));
-		if (FAILED(hr)) {
-			throw std::runtime_error("Failed to create root signature");
-		}
-		Logger::Log("Particle Root signature created successfully :)", Logger::LogLevel::Success);
+		// NOTE: 追加順がルートパラメーター番号。Line の描画側の番号と一致させる。
+		rootSignature_ = RootSignatureBuilder{}
+			.AddCbv(0, D3D12_SHADER_VISIBILITY_VERTEX) // 0: b0 変換行列
+			.Build(*dxCore_->GetDevice().Get());
+		Logger::Log("Line Root signature created successfully :)", Logger::LogLevel::Success);
 	}
 
 	///=============================================================================

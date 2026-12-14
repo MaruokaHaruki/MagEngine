@@ -106,34 +106,63 @@ namespace MagEngine {
 	void MagFramework::Run() {
 		//========================================
 		// 初期化
-		Initialize();
-		//========================================
-		// メインループ
-		MSG msg{};
-		// メッセージがなくなるまでループ
-		while (msg.message != WM_QUIT) {
-			// メッセージがあれば処理
-			if (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
-				// メッセージ処理
-				TranslateMessage(&msg);
-				// メッセージ処理
-				DispatchMessage(&msg);
-			} else {
-				//---------------------------------------
-				// 更新
-				Update();
-				//---------------------------------------
-				// 終了リクエストがあれば終了
-				if (IsEndRequest()) {
-					break;
+		try {
+			Initialize();
+			InitializeApplication();
+			//========================================
+			// メインループ
+			MSG msg{};
+			// メッセージがなくなるまでループ
+			while (msg.message != WM_QUIT) {
+				// メッセージがあれば処理
+				if (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+					// メッセージ処理
+					TranslateMessage(&msg);
+					// メッセージ処理
+					DispatchMessage(&msg);
+				} else {
+					// 最小化中はUI/GPU記録を始めず、復帰メッセージを待つ。
+					if (win_->GetSurfaceState().IsMinimized()) { WaitMessage(); continue; }
+					if (const auto size = win_->GetSurfaceState().Pending()) {
+						std::string error;
+						if (!dxCore_->ResizeSurface(*size, error)) {
+							throw std::runtime_error(error);
+						}
+						// 予約slot 0を仮定する旧APIは未使用。フォントのSRVを上書きしない。
+						textureManager_->RefreshRenderTextureViews();
+#if ENABLE_IMGUI
+						// ビューポート用 SRV は毎フレーム ImGuiPostDraw で作り直すため、ここでは書かない。
+						editorUiSystem_->SetRenderSize(*size);
+#endif
+						win_->GetSurfaceState().Commit(*size);
+					}
+					const auto renderSize = dxCore_->GetRenderSize();
+					cameraManager_->SetRenderAspect(static_cast<float>(renderSize.width) / renderSize.height);
+					//---------------------------------------
+					// 更新
+					Update();
+					//---------------------------------------
+					// 終了リクエストがあれば終了
+					if (IsEndRequest()) {
+						break;
+					}
+					//---------------------------------------
+					// 描画
+					Draw();
 				}
-				//---------------------------------------
-				// 描画
-				Draw();
 			}
+			//========================================
+			// 終了処理
+		} catch (...) {
+			// NOTE: 部分初期化時も利用側を先に終了する。
+			try {
+				Finalize();
+			} catch (const std::exception &error) {
+				// 終了処理の失敗で、起動・描画の元の例外を失わない。
+				Logger::Log(error.what(), Logger::LogLevel::Error);
+			}
+			throw;
 		}
-		//========================================
-		// 終了処理
 		Finalize();
 	}
 
@@ -161,7 +190,7 @@ namespace MagEngine {
 		///						 ImGuiのセットアップ
 		/// COMMENT: デバッグビルドのみ ImGui を初期化してメモリ削減
 #if ENABLE_IMGUI
-		imguiSetup_ = std::make_unique<ImguiSetup>();
+		imguiSetup_ = std::make_unique<ImGuiSetup>();
 		// ImGuiの初期化
 		imguiSetup_->Initialize(win_.get(), dxCore_.get(), Style::EDITOR);
 		editorUiSystem_ = std::make_unique<EditorUiSystem>();
@@ -169,31 +198,35 @@ namespace MagEngine {
 #endif
 
 		///--------------------------------------------------------------
+		///						 入力クラス
+		input_ = std::make_unique<Input>();
+		input_->Initialize(win_->GetWindowClass().hInstance, win_->GetWindowHandle());
+		win_->SetMouseWheelHandler([input = input_.get()](short delta) { input->OnMouseWheel(delta); });
+		// マイクは作品が Start するまで開かない。COM は WinApp が初期化済み
+		microphone_ = std::make_unique<MicrophoneInput>();
+
+		///--------------------------------------------------------------
 		/// 					 カメラの初期化
 		cameraManager_ = std::make_unique<CameraManager>();
-		cameraManager_->Initialize();
+		cameraManager_->Initialize(input_.get());
 
 		///--------------------------------------------------------------
 		///                        デバックテキストマネージャ
-		DebugTextManager::GetInstance()->Initialize(win_.get());
+		debugTextManager_ = std::make_unique<DebugTextManager>();
+		debugTextManager_->Initialize(win_.get());
 		// デバッグテキストマネージャの初期化（カメラ初期化後に設定）
-		DebugTextManager::GetInstance()->SetCamera(cameraManager_->GetCurrentCamera());
+		debugTextManager_->SetCamera(cameraManager_->GetCurrentCamera());
 		// デバッグテキストの表示を有効にする
-		DebugTextManager::GetInstance()->SetDebugTextEnabled(true);
+		debugTextManager_->SetDebugTextEnabled(true);
 
 		// 初期の永続的なデバッグテキストを設定
-		DebugTextManager::GetInstance()->AddAxisLabels(); // 座標軸ラベル
+		debugTextManager_->AddAxisLabels(); // 座標軸ラベル
 
 		///--------------------------------------------------------------
 		///						 SrvSetupクラス
 		srvSetup_ = std::make_unique<SrvSetup>();
 		// SrvSetupの初期化
 		srvSetup_->Initialize(dxCore_.get());
-
-		///--------------------------------------------------------------
-		///						 入力クラス
-		// 入力の初期化
-		Input::GetInstance()->Initialize(win_->GetWindowClass().hInstance, win_->GetWindowHandle());
 
 		///--------------------------------------------------------------
 		// 						 テクスチャマネージャ
@@ -214,13 +247,13 @@ namespace MagEngine {
 		// スプライト共通部の初期化
 		spriteSetup_->Initialize(dxCore_.get(), *textureManager_);
 		textRenderer_ = std::make_unique<TextRenderer>();
-		textRenderer_->Initialize(*spriteSetup_, "font_atlas.png", "resources/config/ui/font_atlas.json");
 
 		///--------------------------------------------------------------
 		///						 Object3D共通部
 		//========================================
 		// モデルマネージャの初期化
-		ModelManager::GetInstance()->Initialize(dxCore_.get(), *textureManager_);
+		modelManager_ = std::make_unique<ModelManager>();
+		modelManager_->Initialize(dxCore_.get(), *textureManager_);
 		//========================================
 		// 3Dオブジェクト共通部
 		object3dSetup_ = std::make_unique<Object3dSetup>();
@@ -230,6 +263,8 @@ namespace MagEngine {
 		object3dSetup_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
 		// Object3Dのライトマネージャ設定
 		object3dSetup_->SetLightManager(lightManager_.get());
+		// Object3d::SetModel がモデルを探す先。Framework 所有で Object3dSetup より長く生きる
+		object3dSetup_->SetModelManager(modelManager_.get());
 
 		///--------------------------------------------------------------
 		///						 Skybox共通部
@@ -271,21 +306,19 @@ namespace MagEngine {
 		// トレイルエフェクトセットアップにSrvSetupを設定
 		trailEffectSetup_->SetSrvSetup(srvSetup_.get());
 		// NOTE: Scene/Overlay/PostOverlay/PostProcessの順に実行し、Present前の合成までPassで管理する。
-		renderer_.Initialize(*skyboxSetup_, *object3dSetup_, *cloudSetup_, *trailEffectSetup_, *spriteSetup_, *particleSetup_, *lineManager_, *dxCore_, *postEffectManager_, *textureManager_);
+		renderer_.Initialize(*skyboxSetup_, *object3dSetup_, *cloudSetup_, *trailEffectSetup_, *spriteSetup_, *particleSetup_, *lineManager_, *dxCore_,
+			*postEffectManager_, *textureManager_, [this](Renderer &renderer) { RegisterApplicationRenderPasses(renderer); });
 
 		///--------------------------------------------------------------
 		///						 トレイルエフェクトマネージャ
 		trailEffectManager_ = std::make_unique<TrailEffectManager>();
 		// トレイルエフェクトマネージャの初期化
 		trailEffectManager_->Initialize(trailEffectSetup_.get());
-		// トレイルプリセットJSONを一度だけ読み込む（シーン内では読み込まない）
-		trailEffectManager_->LoadAllPresetsFromJson("resources/trail/test_preset.json");
-		// テスト用インスタンスを作成
-		trailEffectManager_->CreateFromPreset("test_trail", "test_trail");
 
 		///--------------------------------------------------------------
 		///						 オーディオの初期化
-		MAudioG::GetInstance()->Initialize("resources/sound/");
+		audio_ = std::make_unique<AudioManager>();
+		audio_->Initialize("resources/sound/");
 
 		///--------------------------------------------------------------
 		///						 EngineContextの構築
@@ -301,17 +334,18 @@ namespace MagEngine {
 			[this]() { imguiSetup_->ShowPerformanceMonitor(); });
 #endif
 
-		///--------------------------------------------------------------
-		///						 シーンマネージャ
-		sceneManager_ = std::make_unique<SceneManager>();
-		// シーンファクトリーのセット
-		sceneFactory_ = std::make_unique<SceneFactory>();
-		sceneManager_->SetSceneFactory(sceneFactory_.get());
-		// シーンマネージャの初期化
-		sceneManager_->Initialize(engineContext_);
 
 		///--------------------------------------------------------------
 		///						 各種設定
+#if ENABLE_IMGUI
+        // 画像用SRVは永続確保し、SceneColorがPSRへ戻った後のImGui描画から参照する。
+        editorViewportDescriptor_ = dxCore_->GetResourceAllocator().Allocate();
+        if (!editorViewportDescriptor_.IsValid()) { throw std::runtime_error("画像用Descriptorを確保できません"); }
+        WriteEditorViewportDescriptor();
+        // NOTE: ImGui の画面が BackBuffer を覆うため、画面効果の最終段も中間 RT へ書き、効果後の画像をビューポートに出す。
+        postEffectManager_->SetOutputToTexture(true);
+        editorUiSystem_->SetSceneTexture([this] { return editorViewportDescriptor_.gpuHandle.ptr; });
+#endif
 		// ライトマネージャへラインマネージャポインタの受け渡し
 		lightManager_->SetLineManager(lineManager_.get());
 
@@ -320,14 +354,15 @@ namespace MagEngine {
 	///=============================================================================
 	///						EngineContextの構築
 	void MagFramework::InitializeEngineContext() {
-		// 処理内容：既存SingletonとFramework所有オブジェクトをContextへ集約する
-		// 理由：所有権を変更せず、Scene側のSingleton直接参照を段階的に減らすため
-		engineContext_.input = Input::GetInstance();
+		// 処理内容：Framework 所有のサービスを Context へ集約する
+		// 理由：Scene・Host・Component が同じ経路でサービスを受け取り、差し替えられるようにするため
+		engineContext_.input = input_.get();
+		engineContext_.microphone = microphone_.get();
 		engineContext_.cameraManager = cameraManager_.get();
 		engineContext_.lightManager = lightManager_.get();
 		engineContext_.textureManager = textureManager_.get();
-		engineContext_.modelManager = ModelManager::GetInstance();
-		engineContext_.audio = MAudioG::GetInstance();
+		engineContext_.modelManager = modelManager_.get();
+		engineContext_.audio = audio_.get();
 		engineContext_.graphics = dxCore_.get();
 		engineContext_.spriteSetup = spriteSetup_.get();
 		engineContext_.object3dSetup = object3dSetup_.get();
@@ -336,9 +371,10 @@ namespace MagEngine {
 		engineContext_.cloudSetup = cloudSetup_.get();
 		engineContext_.trailEffectSetup = trailEffectSetup_.get();
 		engineContext_.trailEffectManager = trailEffectManager_.get();
-		engineContext_.debugTextManager = DebugTextManager::GetInstance();
+		engineContext_.debugTextManager = debugTextManager_.get();
 		engineContext_.lineManager = lineManager_.get();
 		engineContext_.textRenderer = textRenderer_.get();
+		engineContext_.postEffects = postEffectManager_.get();
 #if ENABLE_IMGUI
 		engineContext_.editorUiSystem = editorUiSystem_.get();
 #endif
@@ -348,36 +384,57 @@ namespace MagEngine {
 	///=============================================================================
 	///						更新
 	void MagFramework::Update() {
+#if ENABLE_IMGUI
+        input_->Update();
+        input_->SetUiInputReadEnabled(true);
+        try { ImGuiPreDraw(); } catch (...) { input_->SetUiInputReadEnabled(false); throw; }
+        input_->SetUiInputReadEnabled(false);
+        auto viewportState = editorUiSystem_->GetViewport().GetInputState();
+        viewportState.allowInput = viewportState.allowInput && GetForegroundWindow() == win_->GetWindowHandle();
+        input_->SetApplicationViewport(viewportState);
+#endif
 		const auto currentFrameTime = std::chrono::steady_clock::now();
 		float rawDeltaTime = 1.0f / 60.0f;
 		if (hasPreviousFrameTime_) {
 			rawDeltaTime = std::chrono::duration<float>(currentFrameTime - previousFrameTime_).count();
 		}
+#if !ENABLE_IMGUI
+		input_->Update();
+#endif
+		microphone_->Update();
 		previousFrameTime_ = currentFrameTime;
 		hasPreviousFrameTime_ = true;
 		const FrameTime frameTime = FrameTime::Create(rawDeltaTime);
 		//========================================
 		// デバックカメラの呼び出し1,2
-		if (Input::GetInstance()->PushKey(DIK_1)) {
+#ifdef _DEBUG
+		if (input_->PushKey(DIK_1)) {
 			cameraManager_->SetCurrentCamera("DebugCamera");
 		}
-		if (Input::GetInstance()->PushKey(DIK_2)) {
+		if (input_->PushKey(DIK_2)) {
 			cameraManager_->SetCurrentCamera("DefaultCamera");
 		}
+#endif
 
 		//========================================
 		// カメラの更新
-		cameraManager_->UpdateAll(*lineManager_);
+		cameraManager_->UpdateAll(*lineManager_, frameTime.unscaledDeltaTime);
+		const auto bindRenderCamera = [this](Camera *camera) {
+			debugTextManager_->SetCamera(camera);
+			lineManager_->SetDefaultCamera(camera);
+			object3dSetup_->SetDefaultCamera(camera);
+			particleSetup_->SetDefaultCamera(camera);
+			skyboxSetup_->SetDefaultCamera(camera);
+			trailEffectSetup_->SetDefaultCamera(camera);
+		};
+		auto *cameraBeforeApplication = cameraManager_->GetCurrentCamera();
+		bindRenderCamera(cameraBeforeApplication);
 
 		//========================================
 		// デバックテキストの更新（カメラ更新後に実行）
-		DebugTextManager::GetInstance()->SetCamera(cameraManager_->GetCurrentCamera());
-		DebugTextManager::GetInstance()->Update();
+		debugTextManager_->Update();
 
 		//========================================
-		// ラインの更新
-		// カメラの更新
-		lineManager_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
 		// ラインの更新
 		lineManager_->Update();
 
@@ -386,42 +443,31 @@ namespace MagEngine {
 		lightManager_->Update();
 
 		//========================================
-		// Object3Dのカメラ設定の更新
-		object3dSetup_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
-		// particleのカメラ設定の更新
-		particleSetup_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
-		// skyboxのカメラ設定の更新
-		skyboxSetup_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
-		// TrailEffectのカメラ設定の更新
-		trailEffectSetup_->SetDefaultCamera(cameraManager_->GetCurrentCamera());
-
-		//========================================
 		// トレイルエフェクトマネージャの更新
 		trailEffectManager_->Update(frameTime.unscaledDeltaTime);
 
 		//========================================
-		// インプットの更新
-		Input::GetInstance()->Update();
-
-		//========================================
-		// シーンマネージャの更新
-		sceneManager_->Update(frameTime);
+		// アプリケーションの更新
+		UpdateApplication(frameTime);
+		// 再生停止やゲーム側の切替が描画登録の直前に起きても、描画先を同じカメラへ揃える。
+		if (auto *camera = cameraManager_->GetCurrentCamera(); camera != cameraBeforeApplication) {
+			bindRenderCamera(camera);
+		}
 	}
 
 	///=============================================================================
 	///						終了処理
 	void MagFramework::Finalize() {
+#if ENABLE_IMGUI
+		if (uiFrameOpen_) { ImGuiPostDraw(); }
+#endif
 		// GPUが参照中のリソースを各マネージャが解放しないよう、破棄前に同期する
 		if (dxCore_) {
-			dxCore_->WaitForGpuIdle();
+			dxCore_->WaitForGpuIdle(true);
 		}
 		//========================================
-		// シーンの終了処理
-		if (sceneManager_) {
-			sceneManager_->Finalize();
-			sceneManager_.reset();
-		}
-		sceneFactory_.reset();
+		// 利用側のSceneとUIをEngineサービスより先に解除する
+		FinalizeApplication();
 		// COMMENT: ImGui 条件付き終了処理
 #if ENABLE_IMGUI
 		if (editorUiSystem_) {
@@ -447,10 +493,15 @@ namespace MagEngine {
 		}
 		//========================================
 		// デバッグテキストの終了処理
-		DebugTextManager::GetInstance()->Finalize();
+		if (debugTextManager_) {
+			debugTextManager_->Finalize();
+			debugTextManager_.reset();
+		}
 		//========================================
 		// audioの終了処理
-		MAudioG::GetInstance()->Finalize();
+		audio_.reset(); // デストラクターが Finalize する
+		// WinApp が COM を解放する前に機器を閉じる
+		microphone_.reset();
 		//========================================
 		// テクスチャマネージャの終了処理
 		if (textureManager_) {
@@ -459,7 +510,10 @@ namespace MagEngine {
 		}
 		//========================================
 		// モデルマネージャの終了処理
-		ModelManager::GetInstance()->Finalize();
+		if (modelManager_) {
+			modelManager_->Finalize();
+			modelManager_.reset();
+		}
 		//========================================
 		// ラインマネージャの終了処理
 		if (lineManager_) {
@@ -497,6 +551,8 @@ namespace MagEngine {
 			win_->CloseWindow();
 			win_.reset();
 		}
+		// ウィンドウのホイール通知が参照するため、ウィンドウより後に破棄する。
+		input_.reset();
 	}
 
 	///=============================================================================
@@ -535,6 +591,7 @@ namespace MagEngine {
 		// COMMENT: デバッグビルドのみ ImGui フレーム開始
 #if ENABLE_IMGUI
 		imguiSetup_->Begin();
+		uiFrameOpen_ = true;
 #ifdef _DEBUG
 		// NOTE: 個別Debug UIはEditorUiSystemへ登録し、Frameworkは実行入口だけを持つ。
 		if (editorUiSystem_) {
@@ -550,16 +607,32 @@ namespace MagEngine {
 		//========================================
 		// COMMENT: デバッグビルドのみ ImGui フレーム終了
 #if ENABLE_IMGUI
+		if (!uiFrameOpen_) { return; }
+		// 画面効果の段数で出力 RT が変わるため、このフレームの出力を ImGui の描画直前に指す。
+		WriteEditorViewportDescriptor();
 		imguiSetup_->End();
+		uiFrameOpen_ = false;
 #endif // ENABLE_IMGUI
 	}
+#if ENABLE_IMGUI
+	void MagFramework::WriteEditorViewportDescriptor() {
+		// WARNING: 前フレームの GPU がこの SRV を読み終えていることは EndFrame の同フレーム Fence 待機に依存する。
+		D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+		view.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+		view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+		view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+		view.Texture2D.MipLevels = 1;
+		const auto output = dxCore_->GetRenderTextureResource(postEffectManager_->GetOutputIndex());
+		dxCore_->GetDevice()->CreateShaderResourceView(output.Get(), &view, editorViewportDescriptor_.cpuHandle);
+	}
+#endif // ENABLE_IMGUI
 
 	///=============================================================================
 	///						Sceneフェーズ描画
 	void MagFramework::OpaqueRender() {
 		renderWorld_.Clear();
 		if (textRenderer_) { textRenderer_->BeginFrame(); }
-		sceneManager_->RegisterRenderables(renderWorld_);
+		RegisterApplicationRenderables(renderWorld_);
 		// NOTE: World/HUDで描画順と深度方針を分けるため、同じLineManager参照をモード付きで登録する。
 		renderWorld_.AddLine(LineRenderItem{lineManager_.get(), 0, true, LineRenderMode::World});
 		renderWorld_.AddLine(LineRenderItem{lineManager_.get(), 1, true, LineRenderMode::Hud});
@@ -581,21 +654,58 @@ namespace MagEngine {
 	}
 
 	///=============================================================================
+	///						シェーダー再読込
+	bool MagFramework::ReloadShaders(std::string &errors) {
+		// NOTE: 差し替える PSO を GPU が参照していないことを保証してから作り直す。
+		dxCore_->WaitForGpuIdle();
+		errors.clear();
+		const auto reload = [&errors](const char *name, auto &setup) {
+			try {
+				setup.ReloadPipeline();
+			} catch (const std::exception &exception) {
+				errors += std::string(name) + ": " + exception.what() + "\n";
+			}
+		};
+		reload("Sprite", *spriteSetup_);
+		reload("Object3d", *object3dSetup_);
+		reload("Particle", *particleSetup_);
+		reload("Skybox", *skyboxSetup_);
+		reload("Cloud", *cloudSetup_);
+		reload("Trail", *trailEffectSetup_);
+		reload("Line", lineManager_->GetLineSetup());
+		postEffectManager_->ReloadPipelines(errors);
+		if (!errors.empty()) { Logger::Log("Shader reload failed:\n" + errors, Logger::LogLevel::Error); }
+		return errors.empty();
+	}
+
+	///=============================================================================
 	///						ポストエフェクトのImGui描画
 	void MagFramework::DrawPostEffectImGui() {
 		// Windowの所有と表示状態はEditorUiSystemへ委譲し、ここではRendering設定だけを描画する。
-		ImGui::Text("Multiple effects can be applied in order");
-		ImGui::Separator();
+		// NOTE: 掛ける効果と順序はシーン文書が持つ。編集は制作画面の「画面効果」パネルで行う。
+		ImGui::Text("Active post effects: %zu", postEffectManager_->GetActiveEffectCount());
 
-		bool grayscaleEnabled = postEffectManager_->IsEffectEnabled(PostEffectManager::EffectType::Grayscale);
-		if (ImGui::Checkbox("Grayscale", &grayscaleEnabled)) {
-			postEffectManager_->SetEffectEnabled(PostEffectManager::EffectType::Grayscale, grayscaleEnabled);
+#ifdef _DEBUG
+		//========================================
+		// シェーダー再読込
+		ImGui::SeparatorText("シェーダー");
+		if (ImGui::Button("シェーダー再読込")) {
+			std::string errors;
+			shaderReloadMessage_ = ReloadShaders(errors) ? "全シェーダーを再読込しました" : errors;
 		}
+		if (!shaderReloadMessage_.empty()) { ImGui::TextWrapped("%s", shaderReloadMessage_.c_str()); }
 
-		bool vignetteEnabled = postEffectManager_->IsEffectEnabled(PostEffectManager::EffectType::Vignette);
-		if (ImGui::Checkbox("Vignette", &vignetteEnabled)) {
-			postEffectManager_->SetEffectEnabled(PostEffectManager::EffectType::Vignette, vignetteEnabled);
+		//========================================
+		// 描画パスの確認（実行順。PostProcess は止められない）
+		ImGui::SeparatorText("描画パス");
+		for (const RenderPassEntry &entry : renderer_.GetPasses()) {
+			bool enabled = entry.enabled;
+			const std::string label = std::format("{} / {} ({})##pass{}", ToString(entry.phase), ToString(entry.id), entry.order, static_cast<int>(entry.id));
+			ImGui::BeginDisabled(entry.phase == RenderPhase::PostProcess);
+			if (ImGui::Checkbox(label.c_str(), &enabled)) { renderer_.SetPassEnabled(entry.id, enabled); }
+			ImGui::EndDisabled();
 		}
+#endif // _DEBUG
 
 #ifdef _DEBUG
 		ImGui::Separator();
@@ -631,5 +741,38 @@ namespace MagEngine {
 		}
 #endif
 
+	}
+	///=============================================================================
+	///						描画
+	void MagFramework::Draw() {
+		//========================================
+		// レンダーテクスチャ前処理
+		MagFramework::RenderPreDraw();
+
+		//========================================
+		// Sceneフェーズ描画（Skybox/Opaque/Cloud/Trail）
+		MagFramework::OpaqueRender();
+
+		//========================================
+		// Overlayフェーズ描画（Sprite）
+		MagFramework::ExecuteRenderPhase(RenderPhase::Overlay);
+
+		//========================================
+		// Overlay後フェーズ描画（Particleなど）
+		MagFramework::ExecuteRenderPhase(RenderPhase::PostOverlay);
+
+		//========================================
+		// レンダーテクスチャ後処理
+		MagFramework::RenderPostDraw();
+
+		//========================================
+		// PostProcessフェーズ描画（SceneColorからPresentColorへ合成）
+		MagFramework::ExecuteRenderPhase(RenderPhase::PostProcess);
+
+		MagFramework::ImGuiPostDraw();
+
+		//========================================
+		// 描画後処理
+		MagFramework::PostDraw();
 	}
 }

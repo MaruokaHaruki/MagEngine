@@ -7,6 +7,7 @@
  * \note
  *********************************************************************/
 #include "TrailEffectSetup.h"
+#include "RootSignatureBuilder.h"
 #include "DirectXCore.h"
 #include "Logger.h"
 #include "SrvSetup.h"
@@ -56,62 +57,17 @@ namespace MagEngine {
 	///=============================================================================
 	///						 ルートシグネイチャーの作成
 	void TrailEffectSetup::CreateRootSignature() {
-		//========================================
-		// RootParameterの設定（2つのパラメータ）
-		D3D12_ROOT_PARAMETER rootParameters[2] = {};
-
-		// パラメータ定数バッファ（b0）
-		rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-		rootParameters[0].Descriptor.ShaderRegister = 0;
-
-		// カメラ定数バッファ（b1）
-		rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-		rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
-		rootParameters[1].Descriptor.ShaderRegister = 1;
-
-		//========================================
-		// StaticSamplerの設定
-		D3D12_STATIC_SAMPLER_DESC staticSampler{};
-		staticSampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-		staticSampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-		staticSampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-		staticSampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-		staticSampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-		staticSampler.ShaderRegister = 0;
-		staticSampler.MaxAnisotropy = 1;
-		staticSampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		staticSampler.MaxLOD = D3D12_FLOAT32_MAX;
-
-		//========================================
-		// RootSignatureDescの設定
-		D3D12_ROOT_SIGNATURE_DESC desc{};
-		desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-		desc.pParameters = rootParameters;
-		desc.NumParameters = _countof(rootParameters);
-		desc.pStaticSamplers = &staticSampler;
-		desc.NumStaticSamplers = 1;
-
-		//========================================
-		// シリアライズしてルートシグネチャを作成
-		Microsoft::WRL::ComPtr<ID3DBlob> signatureBlob;
-		Microsoft::WRL::ComPtr<ID3DBlob> errorBlob;
-		HRESULT hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &signatureBlob, &errorBlob);
-		if (FAILED(hr)) {
-			throw std::runtime_error(
-				errorBlob ? reinterpret_cast<const char *>(errorBlob->GetBufferPointer())
-						  : "TrailEffectSetup root signature serialization failed.");
-		}
-
-		//========================================
-		// ルートシグネチャの実際の生成
-		hr = dxCore_->GetDevice()->CreateRootSignature(
-			0, signatureBlob->GetBufferPointer(), signatureBlob->GetBufferSize(),
-			IID_PPV_ARGS(&rootSignature_));
-		if (FAILED(hr)) {
-			throw std::runtime_error("TrailEffectSetup root signature creation failed.");
-		}
-
+		// NOTE: 追加順がルートパラメーター番号。TrailEffect の描画側の番号と一致させる。
+		rootSignature_ = RootSignatureBuilder{}
+			.AddCbv(0, D3D12_SHADER_VISIBILITY_ALL) // 0: b0 軌跡のパラメーター
+			.AddCbv(1, D3D12_SHADER_VISIBILITY_VERTEX) // 1: b1 カメラ
+			.AddStaticSampler([] {
+				// NOTE: 雲・軌跡は移行前の記述どおり MaxAnisotropy = 1 を保つ（ルートシグネチャのバイト一致を確認済み）。
+				auto sampler = RootSignatureBuilder::LinearSampler(D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
+				sampler.MaxAnisotropy = 1;
+				return sampler;
+			}())
+			.Build(*dxCore_->GetDevice().Get());
 		Log("Trail root signature created.", LogLevel::Success);
 	}
 

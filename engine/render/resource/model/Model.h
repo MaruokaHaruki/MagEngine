@@ -1,6 +1,6 @@
 /*********************************************************************
  * \file   Model.h
- * \brief
+ * \brief  モデル資産の読み込みと描画
  *
  * \author Harukichimaru
  * \date   November 2024
@@ -13,6 +13,7 @@
 #include <d3d12.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
+#include <optional>
 #pragma comment(lib, "d3d12.lib")	
 #pragma comment(lib, "dxgi.lib")
 //========================================
@@ -28,30 +29,36 @@
 ///                        namespace MagEngine
 namespace MagEngine {
 	class ModelSetup;
+	/// @brief モデルの頂点バッファと全範囲で共有するマテリアル定数を所有する。
 	class Model {
 
 		///--------------------------------------------------------------
 		///							メンバ関数
 	public:
 		/// \brief 初期化
+		/// @note 成功時のみ描画資源を公開する。失敗は資産名付き例外。生成済みモデルへの再初期化は拒否する。
 		void Initialize(ModelSetup *modelSetup, const std::string &directorypath, const std::string &filename);
 
 		/// \brief 更新
 		void Update();
 
+		/// @brief モデル所有のCPU頂点と読込時の材質範囲。モデル破棄まで有効な読み取り専用参照
+		const MagMath::ModelData &GetModelData() const { return modelData_; }
+
 		/// \brief 描画
 		void Draw();
 
-		// TODO: この関数はどこで使われているのか？
-		/// @brief インスタンス描画
+		/// @brief 四角形向けに先頭の最大 2 三角形をインスタンス描画する。
 		void InstancingDraw(uint32_t instanceCount);
 
-		/// \brief テクスチャの変更
+		/// @brief 読み込み済みモデルの全範囲で使う diffuse テクスチャを差し替える。
+		/// @note モデルを共有するすべてのオブジェクトに適用する。読込失敗時は直前の表示を維持する。
 		void ChangeTexture(const std::string &textureFilePath);
 
 		///--------------------------------------------------------------
 		///							静的メンバ関数
 	private:
+		friend struct AssetSafetyTests; // デバイス非依存の読み込み境界を直接検証するための限定アクセス
 		/**----------------------------------------------------------------------------
 		 * \brief  LoadMaterialTemplateFile .mtlファイル読み込み
 		 * \param  directoryPath ディレクトリパス
@@ -65,9 +72,9 @@ namespace MagEngine {
 		 * \brief  LoadObjFile .objファイル読み込み
 		 * \param  directoryPath ディレクトリパス
 		 * \param  filename ファイルネーム
-		 * \note   そのままmodelDataに格納
+		 * \note   GPU生成前にCPUデータ全体を検証し、失敗はファイル名付き例外で通知する。
 		 */
-		void LoadModelFile(const std::string &directoryPath, const std::string &filename);
+		static MagMath::ModelData LoadModelFile(const std::string &directoryPath, const std::string &filename);
 
 		/// @brief ReadNode ノードの読み込み
 		/// @param node ノード
@@ -85,6 +92,10 @@ namespace MagEngine {
 		 * \note
 		 */
 		void CreateMaterialBuffer();
+
+		/// @brief 先頭から指定頂点数までを、材質範囲と重なる区間ごとに描画する。
+		/// @note 呼び出し元で頂点ビューとマテリアル定数バッファを設定しておく。
+		void DrawMeshRanges(ID3D12GraphicsCommandList *commandList, uint32_t instanceCount, uint32_t vertexCount);
 
 		///--------------------------------------------------------------
 		///							入出力関数
@@ -183,7 +194,7 @@ namespace MagEngine {
 		D3D12_VERTEX_BUFFER_VIEW vertexBufferView_ = {};
 
 		//---------------------------------------
-		// テクスチャ用変数
-		uint32_t textureIndex_ = 0;
+		// 全範囲に共通の差し替え用SRV。テクスチャはTextureManagerが所有する。
+		std::optional<D3D12_GPU_DESCRIPTOR_HANDLE> textureOverride_;
 	};
 }

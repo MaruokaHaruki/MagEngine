@@ -39,10 +39,14 @@ struct DebugText {
 ///                        namespace MagEngine
 namespace MagEngine {
 
+	/// @brief フレーム中のデバッグ表示要求を集約し、テキスト描画へ渡す。
 	class DebugTextManager {
 	public:
-		// シングルトンインスタンスの取得
-		static DebugTextManager *GetInstance();
+		// 所有者は MagFramework
+		DebugTextManager() = default;
+		~DebugTextManager() = default;
+		DebugTextManager(const DebugTextManager &) = delete;
+		DebugTextManager &operator=(const DebugTextManager &) = delete;
 
 		// 初期化
 		void Initialize(WinApp *winApp);
@@ -121,11 +125,6 @@ namespace MagEngine {
 		bool LoadFont(const std::string &fontName, const std::string &filePath, float size);
 
 	private:
-		DebugTextManager() = default;
-		~DebugTextManager() = default;
-		DebugTextManager(const DebugTextManager &) = delete;
-		DebugTextManager &operator=(const DebugTextManager &) = delete;
-
 		// 3D空間座標からスクリーン座標への変換
 		MagMath::Vector2 WorldToScreen(const MagMath::Vector3 &worldPosition) const;
 
@@ -134,7 +133,6 @@ namespace MagEngine {
 		MagMath::Vector3 GetObjectPosition(T *object) const;
 
 		// メンバ変数
-		static DebugTextManager *instance_;
 		//========================================
 		// WindowsAPI
 		WinApp *winApp_ = nullptr;

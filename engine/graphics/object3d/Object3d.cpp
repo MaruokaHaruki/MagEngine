@@ -26,6 +26,12 @@
 namespace MagEngine {
 	///=============================================================================
 	///						初期化
+	void Object3d::SetModel(const std::string &filePath) {
+		// 検索先がない（Initialize 前など）ならモデルなしとして扱う。
+		auto *models = object3dSetup_ ? object3dSetup_->GetModelManager() : nullptr;
+		model_ = models ? models->FindModel(filePath) : nullptr;
+	}
+
 	void Object3d::Initialize(Object3dSetup *object3dSetup) {
 		//========================================
 		// 引数からSetupを受け取る

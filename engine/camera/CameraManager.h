@@ -15,6 +15,7 @@
  ///=============================================================================
  ///                        namespace MagEngine
 namespace MagEngine {
+	class Input;
 	class LineManager;
 ///=============================================================================
 ///						カメラマネージャークラス
@@ -33,8 +34,9 @@ namespace MagEngine {
 		void Finalize();
 		/**----------------------------------------------------------------------------
 		 * \brief  Initialize 初期化
+		 * \param  input デバッグカメラの操作に使う入力。非所有で Finalize まで有効。nullptr ならデバッグカメラは動かない
 		 */
-		void Initialize();
+		void Initialize(Input *input);
 		/**----------------------------------------------------------------------------
 		 * \brief  AddCamera カメラの追加
 		 * \param  name カメラ名
@@ -54,10 +56,14 @@ namespace MagEngine {
 		Camera *GetCurrentCamera() const;
 
 		/// \brief 全てのカメラの更新
-		void UpdateAll(LineManager &lineManager);
+		void UpdateAll(LineManager &lineManager, float dt = 1.0f / 60.0f);
+		/// @brief 編集ビューのカメラを優先する。呼び出し側が所有し、破棄前に解除する。
+		void SetViewportCamera(Camera *camera) { viewportCamera_ = camera; }
+		/// @brief 所有する全カメラの縦横比を描画寸法へ合わせる
+		void SetRenderAspect(float aspect);
 
 		/// @brief デバックカメラの更新
-		void DebugCameraUpdate();
+		void DebugCameraUpdate(float dt = 1.0f / 60.0f);
 
 		/// @brief デバックカメラの呼び出し
 		void ChangeDebugCamera();
@@ -88,9 +94,12 @@ namespace MagEngine {
 		//========================================
 		// カメラのコンテナ
 		std::map<std::string, std::unique_ptr<Camera>> cameras_;
+		Input *input_ = nullptr; // 非所有。Initialize で受け取り Finalize まで有効
 		//========================================
 		// 現在のカメラ名
 		std::string currentCameraName_;
+		Camera *viewportCamera_ = nullptr;
+		float renderAspect_ = 0;
 		// 過去のカメラ名
 		std::string previousCameraName_;
 

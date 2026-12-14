@@ -12,6 +12,7 @@
 #include <vector>
 
 namespace MagEngine {
+	/// @brief コンパイル対象のシェーダーファイルとDXCへ渡すエントリーポイントおよびプロファイル。
 	struct PipelineShaderSource {
 		std::filesystem::path path;
 		std::wstring entryPoint = L"main";
@@ -26,11 +27,13 @@ namespace MagEngine {
 		MissingRenderTargetFormat,
 	};
 
+	/// @brief 描画パイプラインのレシピに不足している要素を示す。
 	struct PipelineRecipeValidationResult {
 		bool isValid = true;
 		PipelineRecipeValidationError error = PipelineRecipeValidationError::None;
 	};
 
+	/// @brief 描画パイプラインの生成条件。ルートシグネチャは呼び出し側から借用する。
 	struct PipelineRecipe {
 		PipelineShaderSource vertexShader;
 		PipelineShaderSource pixelShader;
